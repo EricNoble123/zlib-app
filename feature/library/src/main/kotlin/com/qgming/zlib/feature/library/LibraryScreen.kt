@@ -25,6 +25,7 @@ import com.qgming.zlib.core.designsystem.ZlibStateCard
 import com.qgming.zlib.core.designsystem.ZlibTopBarTabs
 import com.qgming.zlib.core.designsystem.fullWidthItem
 import com.qgming.zlib.core.designsystem.ZlibAutoPagination
+import com.qgming.zlib.core.model.LocalFile
 
 @Composable
 fun LibraryTabs(selected: LibrarySection, onSelect: (LibrarySection) -> Unit) {
@@ -40,12 +41,13 @@ fun LibraryScreen(
     padding: PaddingValues,
     section: LibrarySection,
     onOpenBook: (ZlibBookOpenRequest) -> Unit,
+    onOpenReader: (LocalFile) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val stateHolder = rememberSaveableStateHolder()
     stateHolder.SaveableStateProvider(section.name) {
         when (section) {
-            LibrarySection.Local -> LocalFilesContent(padding)
+            LibrarySection.Local -> LocalFilesContent(padding, onOpenReader)
             LibrarySection.Saved -> RemoteBooks(padding, CloudLibrarySource.Saved, onOpenBook, viewModel)
         }
     }

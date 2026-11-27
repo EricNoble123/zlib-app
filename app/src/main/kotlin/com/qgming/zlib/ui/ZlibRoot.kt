@@ -41,6 +41,7 @@ import com.qgming.zlib.core.designsystem.ZlibTab
 import com.qgming.zlib.core.designsystem.ZlibTheme
 import com.qgming.zlib.core.designsystem.ZlibToastHost
 import com.qgming.zlib.core.designsystem.userMessage
+import com.qgming.zlib.core.model.LocalFile
 import com.qgming.zlib.core.designsystem.zlibSurfaceColor
 import com.qgming.zlib.domain.DomainVerificationActivity
 import com.qgming.zlib.feature.account.AccountScreen
@@ -56,6 +57,7 @@ import com.qgming.zlib.feature.library.MyBooklistsScreen
 import com.qgming.zlib.feature.search.PopularScreen
 import com.qgming.zlib.feature.search.ReadingSource
 import com.qgming.zlib.feature.search.ReadingTabs
+import com.qgming.zlib.feature.reader.ReaderScreen
 import com.qgming.zlib.feature.search.SearchScreen
 import com.qgming.zlib.feature.settings.AboutAppInfo
 import com.qgming.zlib.feature.settings.AboutDocumentScreen
@@ -110,6 +112,9 @@ private sealed interface Route : NavKey {
 
     @Serializable
     data class AboutDocument(val pageName: String) : Route
+
+    @Serializable
+    data class Reader(val uri: String, val name: String) : Route
 
 }
 
@@ -225,6 +230,11 @@ private fun MainShell(appInfo: AboutAppInfo, updates: AboutViewModel, downloadRe
     val openBook: (ZlibBookOpenRequest) -> Unit = { request ->
         activity?.let { scope.launch { BookDetailLauncher.open(it, request) } }
     }
+    val openReader: (LocalFile) -> Unit = { file ->
+        if (nav.backStack.lastOrNull() != Route.Reader(file.uri, file.name)) {
+            nav.push(Route.Reader(file.uri, file.name))
+        }
+    }
     CompositionLocalProvider(LocalZlibBookSnapshotsEnabled provides supportsSharedView) {
         NavDisplay(
             navController = nav,
@@ -236,6 +246,7 @@ private fun MainShell(appInfo: AboutAppInfo, updates: AboutViewModel, downloadRe
             entry<Route.Home> {
                 HomeTabs(
                     onOpenBook = openBook,
+                    onOpenReader = openReader,
                     onOpenSearch = { if (nav.backStack.lastOrNull() == Route.Home) nav.push(Route.Search) },
                     onOpenDownloads = { if (nav.backStack.lastOrNull() == Route.Home) nav.push(Route.Downloads) },
                     onOpenAccount = { if (nav.backStack.lastOrNull() == Route.Home) nav.push(Route.Account) },
@@ -250,6 +261,7 @@ private fun MainShell(appInfo: AboutAppInfo, updates: AboutViewModel, downloadRe
             entry<Route.Downloads> {
                 DownloadsScreen(
                     onBack = { nav.pop() },
+                    onOpenReader = openReader,
                     onOpenHistory = { if (nav.backStack.lastOrNull() == Route.Downloads) nav.push(Route.DownloadHistory) },
                     onOpenAccount = { if (nav.backStack.lastOrNull() == Route.Downloads) nav.push(Route.Account) },
                     onOpenDomains = { if (nav.backStack.lastOrNull() == Route.Downloads) nav.push(Route.DomainSettings) },
@@ -301,6 +313,9 @@ private fun MainShell(appInfo: AboutAppInfo, updates: AboutViewModel, downloadRe
             entry<Route.ReleaseHistory> {
                 ReleaseHistoryScreen(onBack = { nav.pop() })
             }
+            entry<Route.Reader> { route ->
+                ReaderScreen(uri = route.uri, name = route.name, onBack = { nav.pop() })
+            }
         }
     }
 }
@@ -308,6 +323,7 @@ private fun MainShell(appInfo: AboutAppInfo, updates: AboutViewModel, downloadRe
 @Composable
 private fun HomeTabs(
     onOpenBook: (ZlibBookOpenRequest) -> Unit,
+    onOpenReader: (LocalFile) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -353,6 +369,7 @@ private fun HomeTabs(
                     padding = padding,
                     section = librarySection,
                     onOpenBook = onOpenBook,
+                    onOpenReader = onOpenReader,
                 )
                 ZlibTab.Settings -> SettingsScreen(
                     padding = padding, onOpenAccount = onOpenAccount,

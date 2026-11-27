@@ -45,10 +45,12 @@ include(
     ":core:network",
     ":core:database",
     ":core:data",
+    ":core:reader",
     ":feature:search",
     ":feature:detail",
     ":feature:downloads",
     ":feature:library",
+    ":feature:reader",
     ":feature:account",
     ":feature:settings",
 )

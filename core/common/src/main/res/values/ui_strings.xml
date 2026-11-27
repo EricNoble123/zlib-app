@@ -544,4 +544,23 @@
         <item quantity="other">"%1$d 本书"</item>
     </plurals>
     <string name="text_local_file_not_found_may_have_been_deleted">"文件没有找到，可能已被删除"</string>
+    <string name="text_reader_toc">"目录"</string>
+    <string name="text_reader_settings">"阅读设置"</string>
+    <string name="text_reader_previous_chapter">"上一章"</string>
+    <string name="text_reader_next_chapter">"下一章"</string>
+    <string name="text_reader_font_size">"字号"</string>
+    <string name="text_reader_line_height">"行距"</string>
+    <string name="text_reader_background">"背景"</string>
+    <string name="text_reader_theme_system">"跟随应用"</string>
+    <string name="text_reader_theme_paper">"米色"</string>
+    <string name="text_reader_theme_night">"夜间"</string>
+    <string name="text_reader_theme_black">"纯黑"</string>
+    <string name="text_reader_chapter_n">"第 %1$d 章"</string>
+    <string name="text_reader_page_progress">"第 %1$d / %2$d 页"</string>
+    <string name="text_reader_chapter_truncated">"本章过长，仅显示前面的内容"</string>
+    <string name="text_reader_open_failed">"无法打开这个文档"</string>
+    <string name="text_reader_empty_chapter">"这一章没有可显示的文字"</string>
+    <string name="text_reader_open_in_other_app">"用其他应用打开"</string>
+    <string name="text_reader_retry">"重试"</string>
+    <string name="text_reader_close">"关闭"</string>
 </resources>

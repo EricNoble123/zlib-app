@@ -31,11 +31,17 @@ import com.qgming.zlib.core.designsystem.ZlibToastHost
 import com.qgming.zlib.core.designsystem.fullWidthItem
 import com.qgming.zlib.core.designsystem.launchLocalFile
 import com.qgming.zlib.core.designsystem.userMessage
+import com.qgming.zlib.core.model.LocalFile
+import com.qgming.zlib.core.reader.ReaderFormat
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
 @Composable
-internal fun LocalFilesContent(padding: PaddingValues, viewModel: LocalFilesViewModel = hiltViewModel()) {
+internal fun LocalFilesContent(
+    padding: PaddingValues,
+    onOpenReader: (LocalFile) -> Unit,
+    viewModel: LocalFilesViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val action by viewModel.action.collectAsStateWithLifecycle()
     val feedbackGeneration by viewModel.feedbackGeneration.collectAsStateWithLifecycle()
@@ -53,7 +59,12 @@ internal fun LocalFilesContent(padding: PaddingValues, viewModel: LocalFilesView
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.fileIntents.collect { event ->
                 if (viewModel.canLaunch(event)) {
-                    launchLocalFile(context, event.file, event.share)?.let { viewModel.fileLaunchFailed(it, event.generation) }
+                    // Formats the built-in reader renders stay in the app; others keep the system viewer.
+                    if (!event.share && ReaderFormat.of(event.file.extension) != null) {
+                        onOpenReader(event.file)
+                    } else {
+                        launchLocalFile(context, event.file, event.share)?.let { viewModel.fileLaunchFailed(it, event.generation) }
+                    }
                 }
             }
         }

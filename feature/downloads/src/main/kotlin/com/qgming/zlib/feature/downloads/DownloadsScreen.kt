@@ -44,6 +44,8 @@ import com.qgming.zlib.core.designsystem.ZlibGlassBottomSheet
 import com.qgming.zlib.core.designsystem.ZlibMenuAction
 import com.qgming.zlib.core.designsystem.ZlibToastHost
 import com.qgming.zlib.core.designsystem.launchLocalFile
+import com.qgming.zlib.core.model.LocalFile
+import com.qgming.zlib.core.reader.ReaderFormat
 import com.qgming.zlib.core.model.DownloadItem
 import com.qgming.zlib.core.model.DownloadState
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -60,6 +62,7 @@ fun DownloadsScreen(
     onOpenHistory: () -> Unit,
     onOpenAccount: () -> Unit = {},
     onOpenDomains: () -> Unit = {},
+    onOpenReader: (LocalFile) -> Unit = {},
     viewModel: DownloadsViewModel = hiltViewModel(),
 ) {
     val queue by viewModel.queue.collectAsStateWithLifecycle()
@@ -84,7 +87,11 @@ fun DownloadsScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.fileIntents.collect { event ->
                 if (viewModel.canLaunch(event)) {
-                    launchLocalFile(context, event.file)?.let { viewModel.fileLaunchFailed(it, event.generation) }
+                    if (ReaderFormat.of(event.file.extension) != null) {
+                        onOpenReader(event.file)
+                    } else {
+                        launchLocalFile(context, event.file)?.let { viewModel.fileLaunchFailed(it, event.generation) }
+                    }
                 }
             }
         }

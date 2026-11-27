@@ -549,4 +549,23 @@
         <item quantity="other">"%1$d books"</item>
     </plurals>
     <string name="text_local_file_not_found_may_have_been_deleted">"File not found. It may have been deleted."</string>
+    <string name="text_reader_toc">"Contents"</string>
+    <string name="text_reader_settings">"Reading settings"</string>
+    <string name="text_reader_previous_chapter">"Previous"</string>
+    <string name="text_reader_next_chapter">"Next"</string>
+    <string name="text_reader_font_size">"Text size"</string>
+    <string name="text_reader_line_height">"Line spacing"</string>
+    <string name="text_reader_background">"Background"</string>
+    <string name="text_reader_theme_system">"Match app"</string>
+    <string name="text_reader_theme_paper">"Paper"</string>
+    <string name="text_reader_theme_night">"Night"</string>
+    <string name="text_reader_theme_black">"Black"</string>
+    <string name="text_reader_chapter_n">"Chapter %1$d"</string>
+    <string name="text_reader_page_progress">"Page %1$d / %2$d"</string>
+    <string name="text_reader_chapter_truncated">"This chapter is too long; only the beginning is shown"</string>
+    <string name="text_reader_open_failed">"This document cannot be opened"</string>
+    <string name="text_reader_empty_chapter">"This chapter has no readable text"</string>
+    <string name="text_reader_open_in_other_app">"Open in another app"</string>
+    <string name="text_reader_retry">"Retry"</string>
+    <string name="text_reader_close">"Close"</string>
 </resources>

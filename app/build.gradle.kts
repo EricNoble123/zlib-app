@@ -133,6 +133,7 @@ dependencies {
     implementation(project(":feature:detail"))
     implementation(project(":feature:downloads"))
     implementation(project(":feature:library"))
+    implementation(project(":feature:reader"))
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

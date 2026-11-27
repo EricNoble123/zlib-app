@@ -4,7 +4,7 @@
 
 **目标**：在 Android 上实现登录、域名体检、搜索、下载及 Z-Library“我的图书馆”（云端已下载、收藏、书单），并针对移动端做好 SAF、前台下载、分享和失败恢复。图书详情另提供只读评论与加入／创建自己的书单。云端内容以 Z-Library 服务端为准，术语见 `../GLOSSARY.md`。
 
-**非目标**：应用备份/恢复、独立本地书库/书单及其导入导出、本地电子书元数据编辑及第三方查源、内置阅读器、Kindle、微信读书导入、多书源、MCP/TUI、静默自更新。范围调整见 ADR-030/ADR-031/ADR-120；ADR-120 仅允许本机 EPUB 只读展示书名、作者与内嵌封面，详情页继续展示 EAPI 图书信息，登录 Cookie 导入继续保留。详见 `DECISIONS.md`。
+**非目标**：应用备份/恢复、独立本地书库/书单及其导入导出、本地电子书元数据编辑及第三方查源、Kindle、微信读书导入、多书源、MCP/TUI、静默自更新。内置阅读器已按 ADR-121 成为受控目标，仅覆盖 EPUB／PDF／TXT，其余格式继续交给系统阅读应用。范围调整见 ADR-030/ADR-031/ADR-120；ADR-120 仅允许本机 EPUB 只读展示书名、作者与内嵌封面，详情页继续展示 EAPI 图书信息，登录 Cookie 导入继续保留。详见 `DECISIONS.md`。
 
 ## 2. 分层
 
@@ -14,7 +14,9 @@
 ├─────────────────────────────────────────────────────────┤
 │ :feature:*      Compose 页面 + ViewModel + UiState       │
 ├─────────────────────────────────────────────────────────┤
-│ :core:data      Repository / 下载队列 / 会话 / 设置       │
+│ :core:reader    文档解析（EPUB/TXT/PDF）与私有副本       │
+├─────────────────────────────────────────────────────────┤
+│ :core:data      Repository / 下载队列 / 会话 / 设置 / 进度│
 ├──────────────────────────┬──────────────────────────────┤
 │ :core:network            │ :core:database                │
 │ EapiClient / DomainProbe │ Room / DAO / Migration         │
@@ -38,10 +40,12 @@
 | `:core:designsystem` | Miuix 深浅色主题、玻璃导航壳 `ZlibAppShell` / `ZlibPage`、统一弹层、图书网格、设置分组 |
 | `:core:network` | OkHttp、`EapiClient`、共用 `PapiTransport` 的书单与评论客户端、Cookie/重定向策略、域名 allowlist/probe、独立无凭据 GitHub 发布查询 |
 | `:core:database` | Room entities/DAO/DB、迁移、FTS（如需） |
-| `:core:data` | Repository、下载队列、会话加密、设置 |
+| `:core:data` | Repository、下载队列、会话加密、设置、阅读进度与外观 |
 | `:feature:search` | 发现首页（热门与推荐）、独立搜索页、筛选与结果分页 |
 | `:feature:detail` | 详情、图书评论、加入／新建书单面板、在线预览、下载按钮、分享、收藏 |
 | `:feature:downloads` | 无封面的队列／已完成卡片、右侧暂停/继续/重试/X 移除记录、前台服务状态、顶栏云端下载记录入口 |
+| `:core:reader` | EPUB/TXT 分章解析、PDF 逐页渲染、SAF 私有副本与格式分派（ADR-121） |
+| `:feature:reader` | 内置阅读器：目录、上下章、字号／行距／背景、阅读进度恢复、PDF 翻页 |
 | `:feature:library` | 书架“本机 / 收藏”、我的书单、云端下载记录页；本机文件的打开/分享/删除、云端图书收藏 |
 | `:feature:account` | 密码登录、Cookie 导入、登录域名选择、多账号卡片、手动切换/退出和配额 |
 | `:feature:settings` | 域名、下载目录、主题、关于、真实发布日志与更新面板 |

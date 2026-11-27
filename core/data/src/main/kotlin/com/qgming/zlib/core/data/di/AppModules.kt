@@ -11,6 +11,8 @@ import com.qgming.zlib.core.data.session.SessionManager
 import com.qgming.zlib.core.data.session.SessionStore
 import com.qgming.zlib.core.data.settings.DataStoreSettingsStore
 import com.qgming.zlib.core.data.settings.SettingsStore
+import com.qgming.zlib.core.data.reader.DataStoreReadingProgressStore
+import com.qgming.zlib.core.data.reader.ReadingProgressStore
 import com.qgming.zlib.core.database.ZlibDatabase
 import com.qgming.zlib.core.network.CredentialStripInterceptor
 import com.qgming.zlib.core.network.DomainPolicy
@@ -178,4 +180,8 @@ abstract class BindingModule {
     @Binds
     @Singleton
     abstract fun settingsStore(impl: DataStoreSettingsStore): SettingsStore
+
+    @Binds
+    @Singleton
+    abstract fun readingProgressStore(impl: DataStoreReadingProgressStore): ReadingProgressStore
 }

@@ -1,0 +1,137 @@
+package com.qgming.zlib.core.reader
+
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.Test
+
+class EpubDocumentTest {
+
+    @Test
+    fun `reads title, spine order and nav chapter names`() = withBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        assertEquals("测试书", document.title)
+        assertEquals(2, document.chapters.size)
+        assertEquals("第一章 起点", document.chapters[0].title)
+        assertEquals("第二章 归途", document.chapters[1].title)
+        document.close()
+    }
+
+    @Test
+    fun `chapter text keeps paragraphs and drops markup`() = withBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        val text = runBlocking { document.chapterText(0) }
+        val paragraphs = text.blocks.filter { it.kind == TextKind.PARAGRAPH }.map { it.text }
+        assertTrue(paragraphs.any { it == "他推开门。" })
+        assertTrue(paragraphs.any { it.contains("外面下着雨") })
+        assertTrue(text.blocks.none { it.text.contains("alert") }, "script content must not leak")
+        document.close()
+    }
+
+    @Test
+    fun `chapter beyond the spine is empty rather than throwing`() = withBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        val text = runBlocking { document.chapterText(99) }
+        assertTrue(text.isEmpty)
+        document.close()
+    }
+
+    @Test
+    fun `rejects a file that is not an epub archive`() {
+        val file = File.createTempFile("not-a-book", ".epub")
+        file.writeText("plain text")
+        try {
+            assertNull(EpubDocument.open(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `resolves relative references inside nested folders`() {
+        assertEquals("OEBPS/Text/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "Text/ch1.xhtml"))
+        assertEquals("OEBPS/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "../OEBPS/ch1.xhtml"))
+        assertEquals("OEBPS/Text/a b.xhtml", resolveEpubPath("OEBPS/content.opf", "Text/a%20b.xhtml"))
+        assertEquals("OEBPS/content.opf", resolveEpubPath("OEBPS/content.opf", "#anchor"))
+    }
+
+    private fun withBook(block: (File) -> Unit) {
+        val file = File.createTempFile("book", ".epub")
+        try {
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.entry("mimetype", "application/epub+zip")
+                zip.entry("META-INF/container.xml", CONTAINER)
+                zip.entry("OEBPS/content.opf", OPF)
+                zip.entry("OEBPS/nav.xhtml", NAV)
+                zip.entry("OEBPS/ch1.xhtml", chapter("第一章 起点", "他推开门。", "外面下着雨&nbsp;很大。"))
+                zip.entry("OEBPS/ch2.xhtml", chapter("第二章 归途", "风停了。"))
+            }
+            block(file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun ZipOutputStream.entry(name: String, content: String) {
+        putNextEntry(ZipEntry(name))
+        write(content.toByteArray(Charsets.UTF_8))
+        closeEntry()
+    }
+
+    private fun chapter(heading: String, vararg paragraphs: String) = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml">
+        <head><title>$heading</title><script>alert('x')</script></head>
+        <body><h1>$heading</h1>${paragraphs.joinToString("") { "<p>$it</p>" }}</body>
+        </html>
+    """.trimIndent()
+
+    private companion object {
+        val CONTAINER = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles>
+                <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+              </rootfiles>
+            </container>
+        """.trimIndent()
+
+        val OPF = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>测试书</dc:title>
+                <dc:creator>作者</dc:creator>
+              </metadata>
+              <manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine>
+                <itemref idref="c1"/>
+                <itemref idref="c2"/>
+              </spine>
+            </package>
+        """.trimIndent()
+
+        val NAV = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <body>
+              <nav epub:type="toc">
+                <ol>
+                  <li><a href="ch1.xhtml">第一章 起点</a></li>
+                  <li><a href="ch2.xhtml">第二章 归途</a></li>
+                </ol>
+              </nav>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+}

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -37,6 +38,10 @@ interface ReadingProgressStore {
     suspend fun setFontSize(sizeSp: Int)
     suspend fun setLineHeight(scale: Float)
     suspend fun setTheme(theme: ReaderTheme)
+    suspend fun setParagraphSpacing(dp: Int)
+    suspend fun setMargin(dp: Int)
+    suspend fun setFirstLineIndent(enabled: Boolean)
+    suspend fun setShowFooter(enabled: Boolean)
     suspend fun read(uri: String): ReadingProgress
     suspend fun save(uri: String, progress: ReadingProgress)
     suspend fun clear(uri: String)
@@ -53,11 +58,16 @@ class DataStoreReadingProgressStore @Inject constructor(
     override val preferences: Flow<ReaderPreferences> = dataStore.data
         .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
         .map { values ->
+            val defaults = ReaderPreferences()
             ReaderPreferences(
-                fontSizeSp = values[FONT_SIZE] ?: ReaderPreferences().fontSizeSp,
-                lineHeight = values[LINE_HEIGHT] ?: ReaderPreferences().lineHeight,
+                fontSizeSp = values[FONT_SIZE] ?: defaults.fontSizeSp,
+                lineHeight = values[LINE_HEIGHT] ?: defaults.lineHeight,
                 theme = values[THEME]?.let { name -> ReaderTheme.entries.firstOrNull { it.name == name } }
                     ?: ReaderTheme.SYSTEM,
+                paragraphSpacingDp = values[PARAGRAPH_SPACING] ?: defaults.paragraphSpacingDp,
+                marginDp = values[MARGIN] ?: defaults.marginDp,
+                firstLineIndent = values[FIRST_LINE_INDENT] ?: defaults.firstLineIndent,
+                showFooter = values[SHOW_FOOTER] ?: defaults.showFooter,
             )
         }
 
@@ -73,6 +83,25 @@ class DataStoreReadingProgressStore @Inject constructor(
 
     override suspend fun setTheme(theme: ReaderTheme) = edit { values ->
         values[THEME] = theme.name
+    }
+
+    override suspend fun setParagraphSpacing(dp: Int) = edit { values ->
+        values[PARAGRAPH_SPACING] = dp.coerceIn(
+            ReaderPreferences.MIN_PARAGRAPH_SPACING,
+            ReaderPreferences.MAX_PARAGRAPH_SPACING,
+        )
+    }
+
+    override suspend fun setMargin(dp: Int) = edit { values ->
+        values[MARGIN] = dp.coerceIn(ReaderPreferences.MIN_MARGIN, ReaderPreferences.MAX_MARGIN)
+    }
+
+    override suspend fun setFirstLineIndent(enabled: Boolean) = edit { values ->
+        values[FIRST_LINE_INDENT] = enabled
+    }
+
+    override suspend fun setShowFooter(enabled: Boolean) = edit { values ->
+        values[SHOW_FOOTER] = enabled
     }
 
     override suspend fun read(uri: String): ReadingProgress = withContext(dispatchers.io) {
@@ -116,5 +145,9 @@ class DataStoreReadingProgressStore @Inject constructor(
         val FONT_SIZE = intPreferencesKey("font_size")
         val LINE_HEIGHT = androidx.datastore.preferences.core.floatPreferencesKey("line_height")
         val THEME = stringPreferencesKey("theme")
+        val PARAGRAPH_SPACING = intPreferencesKey("paragraph_spacing")
+        val MARGIN = intPreferencesKey("margin")
+        val FIRST_LINE_INDENT = booleanPreferencesKey("first_line_indent")
+        val SHOW_FOOTER = booleanPreferencesKey("show_footer")
     }
 }

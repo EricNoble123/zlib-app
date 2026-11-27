@@ -1,50 +1,64 @@
 package com.qgming.zlib.feature.reader
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qgming.zlib.core.common.appText
-import com.qgming.zlib.core.common.R as TextR
 import com.qgming.zlib.core.designsystem.ZlibGlassBottomSheet
 import com.qgming.zlib.core.designsystem.ZlibLoading
 import com.qgming.zlib.core.designsystem.ZlibStateCard
@@ -53,10 +67,9 @@ import com.qgming.zlib.core.model.ReaderTheme
 import com.qgming.zlib.core.reader.ReaderChapter
 import com.qgming.zlib.core.reader.TextBlock
 import com.qgming.zlib.core.reader.TextKind
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.debounce
-import androidx.compose.ui.res.stringResource
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import com.qgming.zlib.core.common.R as TextR
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -115,7 +128,6 @@ fun ReaderScreen(
     }
 }
 
-@OptIn(FlowPreview::class)
 @Composable
 private fun TextReader(
     state: ReaderState.Text,
@@ -125,27 +137,40 @@ private fun TextReader(
     viewModel: ReaderViewModel,
 ) {
     var sheet by rememberSaveable { mutableStateOf("") }
+    // The chrome hides while reading, like a paper page; a tap in the middle brings it back.
+    var chrome by rememberSaveable { mutableStateOf(true) }
+
     Box(Modifier.fillMaxSize()) {
         key(state.chapter) {
-            ChapterBody(state, preferences, palette, onScroll = viewModel::saveBlock)
+            PagedChapter(
+                state = state,
+                preferences = preferences,
+                palette = palette,
+                onPreviousChapter = viewModel::previousChapter,
+                onNextChapter = viewModel::nextChapter,
+                onAnchor = viewModel::saveBlock,
+                onToggleChrome = { chrome = !chrome },
+            )
         }
-        ReaderTopBar(
-            title = state.title,
-            subtitle = chapterTitle(state),
-            palette = palette,
-            onBack = onBack,
-            onOpenToc = { sheet = "toc" },
-            onOpenSettings = { sheet = "settings" },
-        )
-        ReaderBottomBar(
-            palette = palette,
-            chapter = state.chapter,
-            total = state.chapters.size,
-            hasPrevious = state.chapter > 0,
-            hasNext = state.chapter < state.chapters.lastIndex,
-            onPrevious = viewModel::previousChapter,
-            onNext = viewModel::nextChapter,
-        )
+        if (chrome) {
+            ReaderTopBar(
+                title = state.title,
+                subtitle = chapterTitle(state),
+                palette = palette,
+                onBack = onBack,
+                onOpenToc = { sheet = "toc" },
+                onOpenSettings = { sheet = "settings" },
+            )
+            ReaderChapterBar(
+                palette = palette,
+                chapter = state.chapter,
+                total = state.chapters.size,
+                hasPrevious = state.chapter > 0,
+                hasNext = state.chapter < state.chapters.lastIndex,
+                onPrevious = viewModel::previousChapter,
+                onNext = viewModel::nextChapter,
+            )
+        }
     }
 
     ZlibGlassBottomSheet(
@@ -188,40 +213,28 @@ private fun TextReader(
     }
 }
 
-@OptIn(FlowPreview::class)
+/**
+ * One chapter, laid out as discrete pages.
+ *
+ * Pages are computed from the real text layout (see [ChapterPaginator]), so a chapter flows across
+ * screens the way a printed book does. Dragging or tapping the left/right third turns a page; at the
+ * chapter boundary the turn continues into the neighbouring chapter instead of stopping.
+ */
 @Composable
-private fun ChapterBody(
+private fun PagedChapter(
     state: ReaderState.Text,
     preferences: ReaderPreferences,
     palette: ReaderPalette,
-    onScroll: (Int) -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onAnchor: (Int) -> Unit,
+    onToggleChrome: () -> Unit,
 ) {
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = state.initialBlock.coerceIn(0, (state.blocks.size - 1).coerceAtLeast(0)),
-    )
-    LaunchedEffect(listState, state.loading) {
-        if (state.loading) return@LaunchedEffect
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .distinctUntilChanged()
-            .debounce(800)
-            .collect(onScroll)
-    }
-    val textStyle = TextStyle(
-        fontSize = preferences.safeFontSizeSp.sp,
-        lineHeight = (preferences.safeFontSizeSp * preferences.safeLineHeight).sp,
-        color = palette.text,
-        textIndent = TextIndent(firstLine = 2.em),
-    )
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 96.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (state.loading && state.blocks.isEmpty()) {
-            item("loading") { ZlibLoading() }
-        } else if (state.blocks.isEmpty()) {
-            item("empty") {
+    if (state.blocks.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (state.loading) {
+                ZlibLoading()
+            } else {
                 Text(
                     text = stringResource(TextR.string.text_reader_empty_chapter),
                     color = palette.muted,
@@ -229,21 +242,221 @@ private fun ChapterBody(
                 )
             }
         }
-        itemsIndexed(state.blocks) { index, block ->
-            BlockText(
-                block = block,
-                style = textStyle,
-                palette = palette,
-                first = index == 0,
+        return
+    }
+
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val margin = preferences.safeMarginDp.dp
+    val gap = preferences.safeParagraphSpacingDp.dp
+    val separatorHeight = 13.dp
+    val footerHeight = if (preferences.showFooter) 26.dp else 0.dp
+
+    val baseStyle = remember(preferences.safeFontSizeSp, preferences.safeLineHeight, preferences.firstLineIndent, palette) {
+        TextStyle(
+            fontSize = preferences.safeFontSizeSp.sp,
+            lineHeight = (preferences.safeFontSizeSp * preferences.safeLineHeight).sp,
+            color = palette.text,
+            // Justified text is what a Chinese-language page expects; align on both edges.
+            textAlign = TextAlign.Justify,
+            textIndent = if (preferences.firstLineIndent) TextIndent(firstLine = 2.em) else null,
+        )
+    }
+    val styleOf: (TextBlock) -> TextStyle = remember(baseStyle, palette) {
+        { block ->
+            when (block.kind) {
+                TextKind.HEADING -> baseStyle.copy(
+                    textIndent = null,
+                    fontSize = (baseStyle.fontSize.value * 1.14f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Start,
+                )
+                TextKind.TITLE -> baseStyle.copy(
+                    textIndent = null,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Start,
+                )
+                TextKind.QUOTE -> baseStyle.copy(textIndent = null, color = palette.muted)
+                TextKind.BULLET -> baseStyle.copy(textIndent = null, textAlign = TextAlign.Start)
+                TextKind.PARAGRAPH, TextKind.SEPARATOR -> baseStyle
+            }
+        }
+    }
+    val sourceBlocks = remember(state.blocks) {
+        state.blocks.map { block ->
+            if (block.kind == TextKind.BULLET) block.copy(text = "· ${block.text}") else block
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        val widthPx = constraints.maxWidth
+        // Captured before entering RowScope, where BoxWithConstraintsScope is no longer in scope.
+        val pageWidth = maxWidth
+        val contentWidthPx = (widthPx - with(density) { (margin * 2).toPx() }).roundToInt().coerceAtLeast(1)
+        val pageHeight = maxHeight - footerHeight
+        // Two dp of slack: rendering and measurement agree, but sub-pixel rounding must not push
+        // the last line of a page over the edge.
+        val contentHeightPx = with(density) { (pageHeight - 2.dp).toPx() }.roundToInt().coerceAtLeast(1)
+        val gapPx = with(density) { gap.toPx() }
+        val separatorPx = with(density) { separatorHeight.toPx() }
+
+        val pages = remember(sourceBlocks, baseStyle, contentWidthPx, contentHeightPx, gapPx) {
+            ChapterPaginator.paginate(
+                blocks = sourceBlocks,
+                measurer = measurer,
+                widthPx = contentWidthPx,
+                heightPx = contentHeightPx,
+                paragraphGapPx = gapPx,
+                separatorHeightPx = separatorPx,
+                styleOf = styleOf,
             )
         }
-        if (state.truncated) {
-            item("truncated") {
-                Text(
-                    text = stringResource(TextR.string.text_reader_chapter_truncated),
-                    color = palette.muted,
-                    modifier = Modifier.padding(top = 12.dp),
-                    style = TextStyle(fontSize = 13.sp),
+
+        // Anchor survives re-pagination so a text-size change keeps the reader on the same words.
+        var anchor by remember { mutableIntStateOf(state.initialBlock) }
+        var page by remember(pages) { mutableIntStateOf(resolvePage(pages, anchor)) }
+        val offsetX = remember { Animatable(0f) }
+        var turning by remember { mutableStateOf(false) }
+        // Set while a chapter turn is in flight: the old page has slid away but the new one is not
+        // laid out yet, so the surface is painted instead of showing a half-empty page.
+        var cover by remember { mutableStateOf(false) }
+        LaunchedEffect(sourceBlocks) { cover = false }
+
+        LaunchedEffect(page, pages) {
+            pages.getOrNull(page)?.let {
+                anchor = it.anchor
+                onAnchor(it.anchor)
+            }
+        }
+
+        suspend fun settle(forward: Boolean) {
+            if (turning || pages.isEmpty()) return
+            turning = true
+            try {
+                offsetX.animateTo(
+                    targetValue = if (forward) -widthPx.toFloat() else widthPx.toFloat(),
+                    animationSpec = tween(durationMillis = 160),
+                )
+                val canPage = if (forward) page < pages.lastIndex else page > 0
+                if (canPage) {
+                    page += if (forward) 1 else -1
+                } else {
+                    cover = true
+                    if (forward) onNextChapter() else onPreviousChapter()
+                }
+            } finally {
+                offsetX.snapTo(0f)
+                turning = false
+            }
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(pageHeight)
+                    .clipToBounds()
+                    .pointerInput(pages.size, page, turning) {
+                        detectTapGestures { position ->
+                            when {
+                                position.x < size.width / 3f -> scope.launch { settle(forward = false) }
+                                position.x > size.width * 2 / 3f -> scope.launch { settle(forward = true) }
+                                else -> onToggleChrome()
+                            }
+                        }
+                    }
+                    .pointerInput(pages.size, widthPx) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                if (!turning) {
+                                    scope.launch {
+                                        offsetX.snapTo(
+                                            (offsetX.value + dragAmount)
+                                                .coerceIn(-widthPx.toFloat(), widthPx.toFloat()),
+                                        )
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val shift = offsetX.value
+                                val threshold = widthPx * 0.2f
+                                when {
+                                    shift <= -threshold -> scope.launch { settle(forward = true) }
+                                    shift >= threshold -> scope.launch { settle(forward = false) }
+                                    else -> scope.launch {
+                                        offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                    }
+                                }
+                            },
+                            onDragCancel = { scope.launch { offsetX.animateTo(0f, spring()) } },
+                        )
+                    },
+            ) {
+                Row(
+                    Modifier
+                        .width(pageWidth * 3f)
+                        .height(pageHeight)
+                        .offset { IntOffset(-widthPx + offsetX.value.roundToInt(), 0) },
+                ) {
+                    ChapterPage(pages.getOrNull(page - 1), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
+                    ChapterPage(pages.getOrNull(page), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
+                    ChapterPage(pages.getOrNull(page + 1), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
+                }
+            }
+            if (cover) {
+                Box(Modifier.fillMaxSize().background(palette.background))
+            }
+            if (preferences.showFooter) {
+                ReaderFooter(
+                    chapterTitle = chapterTitle(state),
+                    page = page,
+                    pageCount = pages.size,
+                    chapter = state.chapter,
+                    chapterTotal = state.chapters.size,
+                    palette = palette,
+                    margin = margin,
+                    height = footerHeight,
+                )
+            }
+        }
+    }
+}
+
+/** First page whose first paragraph is at or past [anchor]; AT_END lands on the last page. */
+private fun resolvePage(pages: List<ReaderPage>, anchor: Int): Int {
+    if (pages.isEmpty()) return 0
+    if (anchor >= ReaderViewModel.AT_END) return pages.lastIndex
+    if (anchor <= 0) return 0
+    val found = pages.indexOfFirst { it.anchor >= anchor }
+    return if (found < 0) pages.lastIndex else found
+}
+
+@Composable
+private fun ChapterPage(
+    page: ReaderPage?,
+    width: Dp,
+    height: Dp,
+    margin: Dp,
+    gap: Dp,
+    separatorHeight: Dp,
+    palette: ReaderPalette,
+) {
+    Column(Modifier.width(width).height(height).padding(horizontal = margin)) {
+        page?.blocks?.forEachIndexed { index, block ->
+            if (index > 0) Spacer(Modifier.height(gap))
+            when (block.kind) {
+                TextKind.SEPARATOR -> Box(
+                    Modifier.fillMaxWidth().height(separatorHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.surface))
+                }
+                else -> Text(
+                    text = block.text,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = block.style,
                 )
             }
         }
@@ -251,39 +464,41 @@ private fun ChapterBody(
 }
 
 @Composable
-private fun BlockText(block: TextBlock, style: TextStyle, palette: ReaderPalette, first: Boolean) {
-    when (block.kind) {
-        TextKind.SEPARATOR -> Box(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(palette.surface),
+private fun ReaderFooter(
+    chapterTitle: String,
+    page: Int,
+    pageCount: Int,
+    chapter: Int,
+    chapterTotal: Int,
+    palette: ReaderPalette,
+    margin: Dp,
+    height: Dp,
+) {
+    val total = chapterTotal.coerceAtLeast(1)
+    val fraction = (page + 1).toFloat() / pageCount.coerceAtLeast(1)
+    val progress = ((chapter + fraction) / total).coerceIn(0f, 1f)
+    Row(
+        Modifier.fillMaxWidth().height(height).padding(horizontal = margin),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = chapterTitle,
+            color = palette.muted,
+            style = TextStyle(fontSize = 11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        TextKind.HEADING -> Text(
-            text = block.text,
-            color = palette.text,
-            style = style.copy(
-                textIndent = TextIndent.None,
-                fontSize = (style.fontSize.value * 1.12f).sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = (style.lineHeight.value * 1.05f).sp,
-            ),
+        Text(
+            text = "${page + 1} / ${pageCount.coerceAtLeast(1)}",
+            color = palette.muted,
+            style = TextStyle(fontSize = 11.sp),
         )
-        TextKind.QUOTE -> Row(Modifier.fillMaxWidth()) {
-            Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(palette.muted))
-            Text(
-                text = block.text,
-                modifier = Modifier.padding(start = 12.dp),
-                color = palette.muted,
-                style = style.copy(textIndent = TextIndent.None),
-            )
-        }
-        TextKind.BULLET -> Text(
-            text = "· ${block.text}",
-            color = palette.text,
-            style = style.copy(textIndent = TextIndent.None),
-        )
-        TextKind.PARAGRAPH, TextKind.TITLE -> Text(
-            text = block.text,
-            color = palette.text,
-            style = if (first) style.copy(textIndent = TextIndent.None) else style,
+        Text(
+            text = String.format(java.util.Locale.US, "%.1f%%", progress * 100f),
+            color = palette.muted,
+            style = TextStyle(fontSize = 11.sp),
         )
     }
 }
@@ -300,7 +515,7 @@ private fun ReaderTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.background)
+            .background(palette.background.copy(alpha = 0.94f))
             .statusBarsPadding()
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +551,7 @@ private fun ReaderTopBar(
 }
 
 @Composable
-private fun ReaderBottomBar(
+private fun ReaderChapterBar(
     palette: ReaderPalette,
     chapter: Int,
     total: Int,
@@ -346,9 +561,7 @@ private fun ReaderBottomBar(
     onNext: () -> Unit,
 ) {
     Column(
-        Modifier
-            .fillMaxSize()
-            .padding(bottom = 18.dp),
+        Modifier.fillMaxSize().padding(bottom = 18.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
         Row(
@@ -405,6 +618,36 @@ private fun ReaderSettings(
             onIncrease = { viewModel.setLineHeight(preferences.safeLineHeight + 0.1f) },
             palette = palette,
         )
+        SettingStepper(
+            label = stringResource(TextR.string.text_reader_paragraph_spacing),
+            value = preferences.safeParagraphSpacingDp.toString(),
+            canDecrease = preferences.safeParagraphSpacingDp > ReaderPreferences.MIN_PARAGRAPH_SPACING,
+            canIncrease = preferences.safeParagraphSpacingDp < ReaderPreferences.MAX_PARAGRAPH_SPACING,
+            onDecrease = { viewModel.setParagraphSpacing(preferences.safeParagraphSpacingDp - 2) },
+            onIncrease = { viewModel.setParagraphSpacing(preferences.safeParagraphSpacingDp + 2) },
+            palette = palette,
+        )
+        SettingStepper(
+            label = stringResource(TextR.string.text_reader_margin),
+            value = preferences.safeMarginDp.toString(),
+            canDecrease = preferences.safeMarginDp > ReaderPreferences.MIN_MARGIN,
+            canIncrease = preferences.safeMarginDp < ReaderPreferences.MAX_MARGIN,
+            onDecrease = { viewModel.setMargin(preferences.safeMarginDp - 4) },
+            onIncrease = { viewModel.setMargin(preferences.safeMarginDp + 4) },
+            palette = palette,
+        )
+        SettingToggle(
+            label = stringResource(TextR.string.text_reader_indent),
+            checked = preferences.firstLineIndent,
+            palette = palette,
+            onToggle = viewModel::setFirstLineIndent,
+        )
+        SettingToggle(
+            label = stringResource(TextR.string.text_reader_footer),
+            checked = preferences.showFooter,
+            palette = palette,
+            onToggle = viewModel::setShowFooter,
+        )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = stringResource(TextR.string.text_reader_background),
@@ -452,6 +695,32 @@ private fun SettingStepper(
             style = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Center),
         )
         ReaderAction(text = "＋", enabled = canIncrease, palette = palette, onClick = onIncrease)
+    }
+}
+
+@Composable
+private fun SettingToggle(
+    label: String,
+    checked: Boolean,
+    palette: ReaderPalette,
+    onToggle: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = TextStyle(fontSize = 15.sp), modifier = Modifier.weight(1f))
+        Text(
+            text = if (checked) "✓" else "－",
+            color = if (checked) palette.text else palette.muted,
+            modifier = Modifier
+                .background(
+                    if (checked) palette.text.copy(alpha = 0.12f) else Color.Transparent,
+                    RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            style = TextStyle(fontSize = 14.sp),
+        )
     }
 }
 

@@ -116,18 +116,29 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    private suspend fun showText(reader: TextDocument, uri: String, first: Boolean, target: Int? = null) {
+    private suspend fun showText(
+        reader: TextDocument,
+        uri: String,
+        first: Boolean,
+        target: Int? = null,
+        atEnd: Boolean = false,
+    ) {
         val current = _state.value
         val saved = if (first) progress.read(uri) else null
         val chapter = (target ?: saved?.chapter ?: 0).coerceIn(0, (reader.chapters.size - 1).coerceAtLeast(0))
-        val block = if (target == null) (saved?.block ?: 0) else 0
+        // AT_END asks the view to land on the last page once the chapter is paginated.
+        val block = when {
+            atEnd -> AT_END
+            target == null -> saved?.block ?: 0
+            else -> 0
+        }
         _state.value = ReaderState.Text(
             title = reader.title,
             chapters = reader.chapters,
             chapter = chapter,
             blocks = (current as? ReaderState.Text)?.blocks.orEmpty(),
             loading = true,
-            initialBlock = if (target == null) block else 0,
+            initialBlock = block,
         )
         val text = reader.chapterText(chapter)
         _state.value = ReaderState.Text(
@@ -137,9 +148,10 @@ class ReaderViewModel @Inject constructor(
             blocks = text.blocks,
             truncated = text.truncated,
             loading = false,
-            initialBlock = if (target == null) block else 0,
+            initialBlock = block,
         )
-        progress.save(uri, ReadingProgress(chapter = chapter, block = block))
+        // The view reports the real anchor of the first visible page right after layout.
+        progress.save(uri, ReadingProgress(chapter = chapter, block = if (block == AT_END) 0 else block))
     }
 
     fun goToChapter(index: Int) {
@@ -155,7 +167,13 @@ class ReaderViewModel @Inject constructor(
 
     fun previousChapter() {
         val current = _state.value as? ReaderState.Text ?: return
-        goToChapter((current.chapter - 1).coerceAtLeast(0))
+        val reader = document as? TextDocument ?: return
+        val uri = openedUri ?: return
+        if (current.chapter <= 0) return
+        // Going back should land on the end of the previous chapter, like a paper book.
+        viewModelScope.launch {
+            showText(reader, uri, first = false, target = current.chapter - 1, atEnd = true)
+        }
     }
 
     fun saveBlock(block: Int) {
@@ -186,6 +204,27 @@ class ReaderViewModel @Inject constructor(
 
     fun setTheme(theme: ReaderTheme) {
         viewModelScope.launch { progress.setTheme(theme) }
+    }
+
+    fun setParagraphSpacing(dp: Int) {
+        viewModelScope.launch { progress.setParagraphSpacing(dp) }
+    }
+
+    fun setMargin(dp: Int) {
+        viewModelScope.launch { progress.setMargin(dp) }
+    }
+
+    fun setFirstLineIndent(enabled: Boolean) {
+        viewModelScope.launch { progress.setFirstLineIndent(enabled) }
+    }
+
+    fun setShowFooter(enabled: Boolean) {
+        viewModelScope.launch { progress.setShowFooter(enabled) }
+    }
+
+    internal companion object {
+        /** Sentinel for [ReaderState.Text.initialBlock]: restore at the last page of the chapter. */
+        const val AT_END = Int.MAX_VALUE
     }
 
     override fun onCleared() {

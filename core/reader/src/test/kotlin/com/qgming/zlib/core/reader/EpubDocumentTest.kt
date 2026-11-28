@@ -53,6 +53,47 @@ class EpubDocumentTest {
     }
 
     @Test
+    fun `chapter text stops where the next chapter begins`() = withBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        val first = runBlocking { document.chapterText(0) }
+        assertTrue(first.blocks.none { it.text.contains("风停了") }, first.blocks.toString())
+        document.close()
+    }
+
+    @Test
+    fun `splits one content document at the anchors its nav names`() = withAnchoredBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        assertEquals(3, document.chapters.size)
+        assertEquals(listOf("一", "二", "三"), document.chapters.map { it.title })
+        assertEquals(listOf("甲"), paragraphs(document, 0))
+        assertEquals(listOf("乙"), paragraphs(document, 1))
+        // The last chapter runs to the end of the document, so trailing matter stays with it.
+        assertEquals(listOf("丙", "尾注"), paragraphs(document, 2))
+        document.close()
+    }
+
+    @Test
+    fun `keeps content after the last anchor in the last chapter`() = withAnchoredBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        // The third section runs to the end of the document; nothing may be left out.
+        assertTrue(paragraphs(document, 2).contains("尾注"))
+        document.close()
+    }
+
+    @Test
+    fun `ignores a page-list nav when building chapters`() = withAnchoredBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        // The fixture puts the page list first; its anchors must not become chapters.
+        assertEquals(listOf("一", "二", "三"), document.chapters.map { it.title })
+        document.close()
+    }
+
+    private fun paragraphs(document: EpubDocument, chapter: Int): List<String> =
+        runBlocking { document.chapterText(chapter) }.blocks
+            .filter { it.kind == TextKind.PARAGRAPH }
+            .map { it.text }
+
+    @Test
     fun `resolves relative references inside nested folders`() {
         assertEquals("OEBPS/Text/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "Text/ch1.xhtml"))
         assertEquals("OEBPS/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "../OEBPS/ch1.xhtml"))
@@ -70,6 +111,23 @@ class EpubDocumentTest {
                 zip.entry("OEBPS/nav.xhtml", NAV)
                 zip.entry("OEBPS/ch1.xhtml", chapter("第一章 起点", "他推开门。", "外面下着雨&nbsp;很大。"))
                 zip.entry("OEBPS/ch2.xhtml", chapter("第二章 归途", "风停了。"))
+            }
+            block(file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** A book whose whole text lives in one document and whose nav splits it by anchor. */
+    private fun withAnchoredBook(block: (File) -> Unit) {
+        val file = File.createTempFile("anchored", ".epub")
+        try {
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.entry("mimetype", "application/epub+zip")
+                zip.entry("META-INF/container.xml", CONTAINER)
+                zip.entry("OEBPS/content.opf", ANCHORED_OPF)
+                zip.entry("OEBPS/nav.xhtml", ANCHORED_NAV)
+                zip.entry("OEBPS/ch.xhtml", ANCHORED_CHAPTER)
             }
             block(file)
         } finally {
@@ -130,6 +188,55 @@ class EpubDocumentTest {
                   <li><a href="ch2.xhtml">第二章 归途</a></li>
                 </ol>
               </nav>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val ANCHORED_OPF = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>合集</dc:title>
+              </metadata>
+              <manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="c" href="ch.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine>
+                <itemref idref="c"/>
+              </spine>
+            </package>
+        """.trimIndent()
+
+        val ANCHORED_NAV = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <body>
+              <nav epub:type="page-list">
+                <ol>
+                  <li><a href="ch.xhtml#p1">12</a></li>
+                  <li><a href="ch.xhtml#p2">13</a></li>
+                </ol>
+              </nav>
+              <nav epub:type="toc">
+                <ol>
+                  <li><a href="ch.xhtml#s1">一</a></li>
+                  <li><a href="ch.xhtml#s2">二</a></li>
+                  <li><a href="ch.xhtml#s3">三</a></li>
+                </ol>
+              </nav>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val ANCHORED_CHAPTER = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head><title>合集</title></head>
+            <body>
+              <h2 id="s1">一</h2><p>甲</p>
+              <h2 id="s2">二</h2><p>乙</p>
+              <h2 id="s3">三</h2><p>丙</p><p>尾注</p>
             </body>
             </html>
         """.trimIndent()

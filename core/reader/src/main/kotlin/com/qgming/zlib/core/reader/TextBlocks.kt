@@ -28,7 +28,11 @@ internal object TextBlocks {
                 val piece = text.substring(start, end).trim()
                 if (piece.isNotEmpty()) {
                     // Continuation pieces are plain paragraphs: the title style must not repeat.
-                    out += TextBlock(if (start == 0) block.kind else TextKind.PARAGRAPH, piece)
+                    out += TextBlock(
+                        kind = if (start == 0) block.kind else TextKind.PARAGRAPH,
+                        text = piece,
+                        anchor = if (start == 0) block.anchor else null,
+                    )
                 }
                 start = end
             }

@@ -23,7 +23,14 @@ data class ReaderChapter(val index: Int, val title: String)
 /** Block kinds the reader styles; deliberately small so parsing stays predictable. */
 enum class TextKind { TITLE, HEADING, PARAGRAPH, QUOTE, BULLET, SEPARATOR }
 
-data class TextBlock(val kind: TextKind, val text: String)
+/**
+ * One display unit of a chapter.
+ *
+ * [anchor] is the `id`/`name` of the element that starts this block, when the source document has
+ * one. A table of contents that points into the middle of a file (`chapter.xhtml#c3`) is resolved
+ * against it, which is how one content document can hold many chapters.
+ */
+data class TextBlock(val kind: TextKind, val text: String, val anchor: String? = null)
 
 data class ChapterText(val blocks: List<TextBlock> = emptyList(), val truncated: Boolean = false) {
     val isEmpty: Boolean

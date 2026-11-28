@@ -54,4 +54,23 @@ class HtmlBlocksTest {
     fun `html without text yields no blocks`() {
         assertTrue(HtmlBlocks.parse("<html><body></body></html>").isEmpty())
     }
+
+    @Test
+    fun `remembers the anchor that opens a block`() {
+        val blocks = HtmlBlocks.parse(
+            "<html><body><h1 id=\"c1\">第一章</h1><p>正文</p><a id=\"c2\"/><p>第二章开头</p></body></html>",
+        )
+        assertEquals("c1", blocks.first { it.text == "第一章" }.anchor)
+        assertEquals(null, blocks.first { it.text == "正文" }.anchor)
+        // An empty <a id/> hands its anchor to the block that follows.
+        assertEquals("c2", blocks.first { it.text == "第二章开头" }.anchor)
+    }
+
+    @Test
+    fun `ignores a print page break inside a paragraph`() {
+        val blocks = HtmlBlocks.parse("<p>前半<span id=\"page12\"/>后半</p>")
+        assertEquals(1, blocks.size)
+        assertEquals(null, blocks[0].anchor)
+        assertTrue(blocks[0].text.contains("前半后半"))
+    }
 }

@@ -15,37 +15,106 @@ import org.xml.sax.helpers.DefaultHandler
 /**
  * An EPUB opened straight from the private copy of a downloaded file.
  *
- * Only the package documents (container/OPF/NCX or nav) are read up front; each chapter is
- * extracted when it is displayed, so opening a large book is fast and memory stays bounded.
+ * Chapters follow the book's own table of contents, not the spine. A great many EPUBs — especially
+ * conversions of multi-volume sets — put many chapters inside a single content document and let the
+ * nav point at them with `chapter.xhtml#c3`. Reading the spine alone then yields "chapters" that
+ * are whole books, which reads as one continuous run of text that never reaches a chapter end.
+ *
+ * The package documents are read up front; chapter text is extracted on demand, so opening a large
+ * book stays fast and memory bounded.
  */
 class EpubDocument private constructor(
     private val archive: ZipFile,
     override val title: String,
-    private val spine: List<SpineItem>,
+    private val spine: List<String>,
+    private val refs: List<ChapterRef>,
 ) : TextDocument {
     override val format: ReaderFormat = ReaderFormat.EPUB
     override val chapters: List<ReaderChapter> =
-        spine.mapIndexed { index, item -> ReaderChapter(index, item.title) }
+        refs.mapIndexed { index, ref -> ReaderChapter(index, ref.title) }
 
     private val lock = Mutex()
 
+    // Turning from one chapter to the next often stays inside the same content document, and a
+    // jump back to the previous chapter does too; one cached parse spares re-reading a 2 MB file.
+    private var cachedPath: String? = null
+    private var cachedBlocks: List<TextBlock>? = null
+
     override suspend fun chapterText(index: Int): ChapterText = withContext(Dispatchers.IO) {
         lock.withLock {
-            val item = spine.getOrNull(index) ?: return@withLock ChapterText()
-            val bytes = readEntry(item.path, MAX_CHAPTER_BYTES) ?: return@withLock ChapterText()
-            val blocks = HtmlBlocks.parse(XmlText.decode(bytes))
-            val heading = item.title.trim()
+            val ref = refs.getOrNull(index) ?: return@withLock ChapterText()
+            val startIndex = spine.indexOf(ref.startPath)
+            if (startIndex < 0) return@withLock ChapterText()
+            val stop = ref.stop
+            val stopIndex = stop?.let { spine.indexOf(it.path) }?.takeIf { it >= startIndex }
+            val lastIndex = stopIndex ?: spine.lastIndex
+
+            val blocks = mutableListOf<TextBlock>()
+            var bytes = 0L
+            var truncated = false
+            for (fileIndex in startIndex..lastIndex) {
+                val boundary = if (fileIndex == stopIndex) stop else null
+                // A stop without an anchor means the whole next file belongs to the next chapter;
+                // inside the chapter's own file it means "up to the end of this file".
+                if (boundary != null && boundary.anchor == null && fileIndex != startIndex) break
+                val path = spine[fileIndex]
+                val entry = archive.getEntry(path)
+                if (entry == null || entry.isDirectory) continue
+                if (entry.size > MAX_CHAPTER_BYTES) {
+                    truncated = true
+                    continue
+                }
+                val parsed = blocksOf(path) ?: continue
+                blocks += slice(
+                    blocks = parsed,
+                    from = if (fileIndex == startIndex) ref.startAnchor else null,
+                    to = boundary?.anchor,
+                )
+                bytes += entry.size.coerceAtLeast(0L)
+                if (bytes >= MAX_CHAPTER_BYTES) {
+                    truncated = true
+                    break
+                }
+            }
+
+            val heading = ref.title.trim()
             ChapterText(
                 blocks = TextBlocks.splitOversized(
                     if (heading.isEmpty() || blocks.firstOrNull()?.text?.trim() != heading) blocks else blocks.drop(1),
                 ),
-                truncated = bytes.size >= MAX_CHAPTER_BYTES,
+                truncated = truncated,
             )
         }
     }
 
     override fun close() {
         runCatching { archive.close() }
+    }
+
+    private fun blocksOf(path: String): List<TextBlock>? {
+        if (path == cachedPath) return cachedBlocks
+        val bytes = readEntry(path, MAX_CHAPTER_BYTES.toInt()) ?: return null
+        val blocks = HtmlBlocks.parse(XmlText.decode(bytes))
+        if (bytes.size <= MAX_CACHE_BYTES) {
+            cachedPath = path
+            cachedBlocks = blocks
+        }
+        return blocks
+    }
+
+    /** Blocks of one document between two anchors; a missing anchor falls back to the file edge. */
+    private fun slice(blocks: List<TextBlock>, from: String?, to: String?): List<TextBlock> {
+        if (blocks.isEmpty()) return emptyList()
+        val start = if (from == null) 0 else blocks.indexOfFirst { it.anchor == from }.takeIf { it >= 0 } ?: 0
+        if (to == null) return blocks.subList(start, blocks.size)
+        var end = blocks.size
+        for (position in start until blocks.size) {
+            if (blocks[position].anchor == to) {
+                end = position
+                break
+            }
+        }
+        return if (end <= start) emptyList() else blocks.subList(start, end)
     }
 
     private fun readEntry(path: String, limit: Int): ByteArray? {
@@ -69,12 +138,11 @@ class EpubDocument private constructor(
         }.getOrNull()
     }
 
-    private data class SpineItem(val path: String, val title: String)
-
     companion object {
         private const val MAX_ENTRIES = 20_000
         private const val MAX_PACKAGE_BYTES = 2 * 1024 * 1024
-        private const val MAX_CHAPTER_BYTES = 8 * 1024 * 1024
+        private const val MAX_CHAPTER_BYTES = 8L * 1024 * 1024
+        private const val MAX_CACHE_BYTES = 2 * 1024 * 1024
         private const val CONTAINER_PATH = "META-INF/container.xml"
 
         /** Returns null when the file is not a readable EPUB rather than throwing at the UI. */
@@ -98,18 +166,17 @@ class EpubDocument private constructor(
                 val packageInfo = reader.readPackage(packageBytes, packagePath)
                 val spine = packageInfo.spine.mapNotNull { ref ->
                     val item = packageInfo.manifest[ref] ?: return@mapNotNull null
-                    if (item.path.isBlank()) return@mapNotNull null
-                    SpineItem(item.path, "")
-                }
+                    item.path.takeIf { it.isNotBlank() }
+                }.distinct()
                 if (spine.isEmpty()) {
                     archive.close()
                     return null
                 }
-                val titles = reader.titles(packagePath, packageInfo)
                 EpubDocument(
                     archive = archive,
                     title = packageInfo.title.ifBlank { file.nameWithoutExtension },
-                    spine = spine.map { item -> item.copy(title = titles[item.path].orEmpty()) },
+                    spine = spine,
+                    refs = chapterRefs(spine, reader.toc(packageInfo)),
                 )
             } catch (_: IOException) {
                 runCatching { archive.close() }
@@ -117,6 +184,53 @@ class EpubDocument private constructor(
             } catch (_: RuntimeException) {
                 runCatching { archive.close() }
                 null
+            }
+        }
+
+        /**
+         * Turns the table of contents into chapter ranges.
+         *
+         * Every entry starts a chapter and the next entry ends it, so the ranges are contiguous by
+         * construction and no text can fall between two chapters. Entries that point outside the
+         * spine or run backwards are dropped rather than allowed to produce an empty range.
+         */
+        private fun chapterRefs(spine: List<String>, toc: List<TocEntry>): List<ChapterRef> {
+            val spineIndex = HashMap<String, Int>(spine.size * 2)
+            spine.forEachIndexed { index, path -> spineIndex.putIfAbsent(path, index) }
+
+            val usable = ArrayList<TocEntry>(toc.size)
+            var last = -1
+            for (entry in toc) {
+                val index = spineIndex[entry.path] ?: continue
+                if (index < last) continue
+                val previous = usable.lastOrNull()
+                if (previous != null && previous.path == entry.path && previous.anchor == entry.anchor) continue
+                usable += entry
+                last = index
+            }
+
+            // A toc that names one file once cannot describe the book's structure; the spine is
+            // then the better answer, and its titles come from the same toc.
+            if (usable.size < 2) {
+                val titles = HashMap<String, String>()
+                for (entry in toc) titles.putIfAbsent(entry.path, entry.title)
+                return spine.mapIndexed { index, path ->
+                    ChapterRef(
+                        startPath = path,
+                        startAnchor = null,
+                        stop = spine.getOrNull(index + 1)?.let { Stop(it, null) },
+                        title = titles[path].orEmpty(),
+                    )
+                }
+            }
+
+            return usable.mapIndexed { index, entry ->
+                ChapterRef(
+                    startPath = entry.path,
+                    startAnchor = entry.anchor,
+                    stop = usable.getOrNull(index + 1)?.let { Stop(it.path, it.anchor) },
+                    title = entry.title,
+                )
             }
         }
 
@@ -169,19 +283,21 @@ class EpubDocument private constructor(
                 return PackageInfo(handler.title, manifest, handler.spine, handler.tocId)
             }
 
-            fun titles(packagePath: String, info: PackageInfo): Map<String, String> {
+            /** Table-of-contents entries in reading order, anchors included. */
+            fun toc(info: PackageInfo): List<TocEntry> {
                 val tocPath = info.tocId?.let { id -> info.manifest[id]?.path }
                     ?: info.manifest.values.firstOrNull { "nav" in it.properties }?.path
-                    ?: return emptyMap()
-                val source = bytes(tocPath, MAX_PACKAGE_BYTES) ?: return emptyMap()
+                    ?: return emptyList()
+                val source = bytes(tocPath, MAX_PACKAGE_BYTES) ?: return emptyList()
                 val handler = TocHandler()
                 runCatching { XmlText.parse(source, handler) }
-                val result = LinkedHashMap<String, String>(handler.entries.size)
+                val result = ArrayList<TocEntry>(handler.entries.size)
                 for ((href, title) in handler.entries) {
                     if (title.isBlank()) continue
                     val path = resolveEpubPath(tocPath, href) ?: continue
                     if (path !in entries) continue
-                    result.putIfAbsent(path, title)
+                    val anchor = href.substringAfter('#', "").takeIf { it.isNotBlank() }?.let(::decodePercent)
+                    result += TocEntry(path, anchor, title)
                 }
                 return result
             }
@@ -251,11 +367,23 @@ class EpubDocument private constructor(
             private var collecting = false
             private var pendingLabel: String? = null
 
+            private var navDepth = 0
+            private var inTocNav = false
+
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
                 when ((localName ?: qName).orEmpty().lowercase()) {
+                    "nav" -> {
+                        navDepth++
+                        // EPUB3 may ship a page-list or landmarks nav next to the toc; only the toc
+                        // describes chapters, the others would invent hundreds of fake ones.
+                        val type = attributes.attribute("type").orEmpty()
+                        val role = attributes.attribute("role").orEmpty()
+                        inTocNav = type.isBlank() || type.split(' ', '\t').any { it.equals("toc", true) } ||
+                            role.split(' ', '\t').any { it.equals("doc-toc", true) }
+                    }
                     "a" -> {
                         href = attributes.attribute("href")
-                        collecting = true
+                        collecting = navDepth == 0 || inTocNav
                         text.setLength(0)
                     }
                     "text" -> {
@@ -279,6 +407,10 @@ class EpubDocument private constructor(
 
             override fun endElement(uri: String?, localName: String?, qName: String?) {
                 when ((localName ?: qName).orEmpty().lowercase()) {
+                    "nav" -> {
+                        if (navDepth > 0) navDepth--
+                        if (navDepth == 0) inTocNav = false
+                    }
                     "a" -> {
                         if (collecting) {
                             href?.let { entries += it to text.toString().trim() }
@@ -297,6 +429,20 @@ class EpubDocument private constructor(
         private const val DC_NAMESPACE = "http://purl.org/dc/elements/1.1/"
     }
 }
+
+/** One chapter: starts at an anchor and ends where the next chapter starts. */
+private data class ChapterRef(
+    val startPath: String,
+    val startAnchor: String?,
+    /** Exclusive boundary; null means the rest of the book belongs to this chapter. */
+    val stop: Stop?,
+    val title: String,
+)
+
+private data class Stop(val path: String, val anchor: String?)
+
+/** One table-of-contents entry; [anchor] is set when it points inside a content document. */
+private data class TocEntry(val path: String, val anchor: String?, val title: String)
 
 private fun Attributes?.attribute(name: String): String? {
     if (this == null) return null
@@ -328,4 +474,3 @@ internal fun decodePercent(value: String): String =
     if ('%' !in value) value else runCatching {
         java.net.URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
     }.getOrDefault(value)
-

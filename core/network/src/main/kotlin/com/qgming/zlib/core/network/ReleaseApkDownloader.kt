@@ -106,6 +106,6 @@ class ReleaseApkDownloader internal constructor(private val allowUrl: (HttpUrl, 
 
 internal fun allowedReleaseAssetUrl(url: HttpUrl, initial: Boolean = false): Boolean {
     if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) return false
-    if (url.host == "github.com") return url.encodedPath.startsWith("/qgming/zlib-app/releases/download/")
+    if (url.host == "github.com") return url.encodedPath.startsWith("/EricNoble123/zlib-app/releases/download/")
     return !initial && url.host in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
 }

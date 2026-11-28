@@ -83,9 +83,9 @@ class ReleaseApkDownloaderTest {
     }
 
     @Test fun `production policy only permits HTTPS repository assets and known GitHub CDNs`() {
-        assertTrue(allowedReleaseAssetUrl("https://github.com/qgming/zlib-app/releases/download/v1.0.0/app.apk".toHttpUrl(), true))
+        assertTrue(allowedReleaseAssetUrl("https://github.com/EricNoble123/zlib-app/releases/download/v1.0.0/app.apk".toHttpUrl(), true))
         assertTrue(allowedReleaseAssetUrl("https://release-assets.githubusercontent.com/files/app.apk?token=fixture".toHttpUrl()))
-        for (url in listOf("http://github.com/qgming/zlib-app/releases/download/v1/a.apk", "https://github.com/other/repo/releases/download/v1/a.apk", "https://github.com:444/qgming/zlib-app/releases/download/v1/a.apk", "https://github.com.evil.test/qgming/zlib-app/releases/download/v1/a.apk", "https://example.org/app.apk", "https://user:pass@github.com/qgming/zlib-app/releases/download/v1/a.apk")) {
+        for (url in listOf("http://github.com/EricNoble123/zlib-app/releases/download/v1/a.apk", "https://github.com/other/repo/releases/download/v1/a.apk", "https://github.com/qgming/zlib-app/releases/download/v1/a.apk", "https://github.com:444/EricNoble123/zlib-app/releases/download/v1/a.apk", "https://github.com.evil.test/EricNoble123/zlib-app/releases/download/v1/a.apk", "https://example.org/app.apk", "https://user:pass@github.com/EricNoble123/zlib-app/releases/download/v1/a.apk")) {
             assertFalse(allowedReleaseAssetUrl(url.toHttpUrl()), url)
         }
         assertFalse(allowedReleaseAssetUrl("https://release-assets.githubusercontent.com/file.apk".toHttpUrl(), true))

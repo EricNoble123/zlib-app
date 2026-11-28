@@ -158,10 +158,13 @@ class GitHubReleaseClient internal constructor(
     }
 
     companion object {
-        const val REPOSITORY_URL = "https://github.com/qgming/zlib-app"
+        // This fork ships its own reader, so it also owns its update channel: checking upstream
+        // would offer an APK signed with a different key (install refused) and drop the reader.
+        const val REPOSITORY_URL = "https://github.com/EricNoble123/zlib-app"
         const val RELEASES_URL = "$REPOSITORY_URL/releases"
+        /** Upstream author, kept as the credit shown in the about screen. */
         const val AUTHOR_URL = "https://github.com/qgming"
-        private const val LATEST_RELEASE_URL = "https://api.github.com/repos/qgming/zlib-app/releases/latest"
+        private const val LATEST_RELEASE_URL = "https://api.github.com/repos/EricNoble123/zlib-app/releases/latest"
         private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
         const val MAX_APK_BYTES = 500L * 1024 * 1024
     }

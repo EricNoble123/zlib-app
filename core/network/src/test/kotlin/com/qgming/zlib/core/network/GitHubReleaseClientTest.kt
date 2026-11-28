@@ -30,7 +30,7 @@ class GitHubReleaseClientTest {
         val result = assertIs<AppResult.Success<AppRelease?>>(client().latestRelease()).value!!
         assertEquals("v0.2.0", result.tag)
         assertEquals("A new release", result.notes)
-        assertEquals("https://github.com/qgming/zlib-app/releases/tag/v0.2.0", result.pageUrl)
+        assertEquals("https://github.com/EricNoble123/zlib-app/releases/tag/v0.2.0", result.pageUrl)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/repos/qgming/zlib-app/releases/latest", request.path)
@@ -200,7 +200,7 @@ class GitHubReleaseClientTest {
         val apk = assertIs<AppResult.Success<AppRelease?>>(client().latestRelease()).value!!.apks.single()
         assertEquals(12345, apk.size)
         assertEquals("a".repeat(64), apk.sha256)
-        assertEquals("https://github.com/qgming/zlib-app/releases/download/v0.2.0/zhishi.apk", apk.url)
+        assertEquals("https://github.com/EricNoble123/zlib-app/releases/download/v0.2.0/zhishi.apk", apk.url)
     }
 
     @Test fun `universal-only release with checksum and notes is selectable by existing arm64 updater`() = runBlocking {
@@ -215,6 +215,6 @@ class GitHubReleaseClientTest {
         assertEquals(1, result.apks.size)
         assertEquals("zhishi-1.3.0-universal.apk", apk.name)
         assertEquals("b".repeat(64), apk.sha256)
-        assertEquals("https://github.com/qgming/zlib-app/releases/download/v1.3.0/zhishi-1.3.0-universal.apk", apk.url)
+        assertEquals("https://github.com/EricNoble123/zlib-app/releases/download/v1.3.0/zhishi-1.3.0-universal.apk", apk.url)
     }
 }

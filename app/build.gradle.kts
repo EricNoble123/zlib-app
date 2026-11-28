@@ -17,10 +17,11 @@ val keystoreProperties = Properties().apply {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
-val appVersionName = "1.5.3"
-// Ahead of upstream 1.5.2 in both fields so this build upgrades over the previous 1.5.2-reader
-// install and never triggers a "new version available" prompt of its own.
-val appVersionCode = 12
+val appVersionName = "1.5.4"
+// The update channel now points at this fork's own releases (see ADR-128), so the version name is
+// what the in-app check compares against. Tags must stay clean semver ("v1.5.4", no "-reader"):
+// a suffix counts as a prerelease and would read as older than the installed build.
+val appVersionCode = 13
 
 android {
     namespace = "com.qgming.zlib"

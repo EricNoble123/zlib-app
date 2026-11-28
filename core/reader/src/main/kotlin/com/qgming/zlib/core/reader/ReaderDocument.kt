@@ -18,7 +18,22 @@ enum class ReaderFormat(val extension: String, val label: String) {
     }
 }
 
-data class ReaderChapter(val index: Int, val title: String)
+/**
+ * A chapter of the book's own table of contents.
+ *
+ * [sections] are the entries nested under it. Many books put a recurring section — a summary, an
+ * affirmation, "So Be It" — at the end of every chapter and list it one level down in the nav. Those
+ * belong to the chapter they sit in: treating them as chapters splits the book into dozens of
+ * two-page "chapters" and hides the real structure, which is what the 1 / 39 toc looked like.
+ */
+data class ReaderChapter(
+    val index: Int,
+    val title: String,
+    val sections: List<ReaderSection> = emptyList(),
+)
+
+/** A nested table-of-contents entry: a jump target inside its chapter, not a chapter. */
+data class ReaderSection(val title: String, val anchor: String?)
 
 /** Block kinds the reader styles; deliberately small so parsing stays predictable. */
 enum class TextKind { TITLE, HEADING, PARAGRAPH, QUOTE, BULLET, SEPARATOR }

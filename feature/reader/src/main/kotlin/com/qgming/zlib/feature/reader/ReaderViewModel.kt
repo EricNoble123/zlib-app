@@ -122,6 +122,7 @@ class ReaderViewModel @Inject constructor(
         first: Boolean,
         target: Int? = null,
         atEnd: Boolean = false,
+        targetAnchor: String? = null,
     ) {
         val current = _state.value
         val saved = if (first) progress.read(uri) else null
@@ -141,6 +142,9 @@ class ReaderViewModel @Inject constructor(
             initialBlock = block,
         )
         val text = reader.chapterText(chapter)
+        // A toc entry may name a sub-section of the chapter: land on the block that carries the
+        // anchor so tapping "So Be It" in the contents actually goes there.
+        val start = if (target != null && block == 0) blockOf(text.blocks, targetAnchor) else block
         _state.value = ReaderState.Text(
             title = reader.title,
             chapters = reader.chapters,
@@ -148,16 +152,23 @@ class ReaderViewModel @Inject constructor(
             blocks = text.blocks,
             truncated = text.truncated,
             loading = false,
-            initialBlock = block,
+            initialBlock = start,
         )
         // The view reports the real anchor of the first visible page right after layout.
-        progress.save(uri, ReadingProgress(chapter = chapter, block = if (block == AT_END) 0 else block))
+        progress.save(uri, ReadingProgress(chapter = chapter, block = if (start == AT_END) 0 else start))
     }
 
-    fun goToChapter(index: Int) {
+    /** Index of the block carrying [anchor], or the chapter start when the anchor is not there. */
+    private fun blockOf(blocks: List<TextBlock>, anchor: String?): Int {
+        if (anchor == null) return 0
+        val index = blocks.indexOfFirst { it.anchor == anchor }
+        return if (index >= 0) index else 0
+    }
+
+    fun goToChapter(index: Int, anchor: String? = null) {
         val reader = document as? TextDocument ?: return
         val uri = openedUri ?: return
-        viewModelScope.launch { showText(reader, uri, first = false, target = index) }
+        viewModelScope.launch { showText(reader, uri, first = false, target = index, targetAnchor = anchor) }
     }
 
     fun nextChapter() {

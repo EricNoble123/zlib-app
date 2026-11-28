@@ -31,7 +31,7 @@ class EpubDocument private constructor(
 ) : TextDocument {
     override val format: ReaderFormat = ReaderFormat.EPUB
     override val chapters: List<ReaderChapter> =
-        refs.mapIndexed { index, ref -> ReaderChapter(index, ref.title) }
+        refs.mapIndexed { index, ref -> ReaderChapter(index, ref.title, ref.sections) }
 
     private val lock = Mutex()
 
@@ -184,9 +184,15 @@ class EpubDocument private constructor(
         /**
          * Turns the table of contents into chapter ranges.
          *
-         * Every entry starts a chapter and the next entry ends it, so the ranges are contiguous by
+         * Every chapter starts where the next chapter starts, so the ranges are contiguous by
          * construction and no text can fall between two chapters. Entries that point outside the
          * spine or run backwards are dropped rather than allowed to produce an empty range.
+         *
+         * The nav is a tree, not a list: a chapter may own nested entries (an end-of-chapter
+         * summary listed one level down, for instance). Only the shallowest level that holds a
+         * real run of entries defines chapters; everything deeper is kept as a [ReaderSection] of
+         * the chapter above it. Flattening the tree instead turned one recurring subsection into a
+         * "chapter" of its own after every single chapter.
          */
         private fun chapterRefs(spine: List<String>, toc: List<TocEntry>): List<ChapterRef> {
             val spineIndex = HashMap<String, Int>(spine.size * 2)
@@ -218,12 +224,35 @@ class EpubDocument private constructor(
                 }
             }
 
-            return usable.mapIndexed { index, entry ->
+            // Chapter level = shallowest depth that still describes several chapters. A depth that
+            // carries a single entry is a stray label, not a level.
+            val counts = usable.groupingBy { it.depth }.eachCount()
+            val base = usable.map { it.depth }.distinct().sorted()
+                .firstOrNull { (counts[it] ?: 0) >= 2 }
+            val chapterEntries = base?.let { depth -> usable.filter { it.depth == depth } }
+                ?.takeIf { it.size >= 2 }
+                ?: usable
+
+            // Walk the toc in reading order: every entry at chapter level opens a chapter, every
+            // deeper entry belongs to the chapter it follows.
+            val sections = List(chapterEntries.size) { mutableListOf<ReaderSection>() }
+            var cursor = 0
+            for (entry in usable) {
+                if (cursor < chapterEntries.size && entry === chapterEntries[cursor]) {
+                    cursor++
+                } else if (cursor > 0) {
+                    val owner = chapterEntries[cursor - 1]
+                    if (entry.depth > owner.depth) sections[cursor - 1] += ReaderSection(entry.title, entry.anchor)
+                }
+            }
+
+            return chapterEntries.mapIndexed { index, entry ->
                 ChapterRef(
                     startPath = entry.path,
                     startAnchor = entry.anchor,
-                    stop = usable.getOrNull(index + 1)?.let { Stop(it.path, it.anchor) },
+                    stop = chapterEntries.getOrNull(index + 1)?.let { Stop(it.path, it.anchor) },
                     title = entry.title,
+                    sections = sections[index],
                 )
             }
         }
@@ -286,12 +315,12 @@ class EpubDocument private constructor(
                 val handler = TocHandler()
                 runCatching { XmlText.parse(source, handler) }
                 val result = ArrayList<TocEntry>(handler.entries.size)
-                for ((href, title) in handler.entries) {
-                    if (title.isBlank()) continue
-                    val path = resolveEpubPath(tocPath, href) ?: continue
+                for (entry in handler.entries) {
+                    if (entry.title.isBlank()) continue
+                    val path = resolveEpubPath(tocPath, entry.href) ?: continue
                     if (path !in entries) continue
-                    val anchor = href.substringAfter('#', "").takeIf { it.isNotBlank() }?.let(::decodePercent)
-                    result += TocEntry(path, anchor, title)
+                    val anchor = entry.href.substringAfter('#', "").takeIf { it.isNotBlank() }?.let(::decodePercent)
+                    result += TocEntry(path, anchor, entry.title, entry.depth)
                 }
                 return result
             }
@@ -355,18 +384,29 @@ class EpubDocument private constructor(
         private data class Item(val id: String, val href: String, val properties: Set<String>)
 
         private class TocHandler : DefaultHandler() {
-            val entries = mutableListOf<Pair<String, String>>()
+            val entries = mutableListOf<RawTocEntry>()
             private val text = StringBuilder()
             private var href: String? = null
             private var collecting = false
             private var pendingLabel: String? = null
+            private var pendingDepth = 0
 
             private var navDepth = 0
             private var inTocNav = false
+            // EPUB3 nests with <ol>, EPUB2 NCX with <navPoint>; both carry the same structure and
+            // both were being flattened into a single list before.
+            private var listDepth = 0
+            private var navPointDepth = 0
+
+            private fun depthNow(): Int = when {
+                navPointDepth > 0 -> navPointDepth - 1
+                else -> (listDepth - 1).coerceAtLeast(0)
+            }
 
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
                 when ((localName ?: qName).orEmpty().lowercase()) {
                     "nav" -> {
+                        if (navDepth == 0) listDepth = 0
                         navDepth++
                         // EPUB3 may ship a page-list or landmarks nav next to the toc; only the toc
                         // describes chapters, the others would invent hundreds of fake ones.
@@ -375,6 +415,9 @@ class EpubDocument private constructor(
                         inTocNav = type.isBlank() || type.split(' ', '\t').any { it.equals("toc", true) } ||
                             role.split(' ', '\t').any { it.equals("doc-toc", true) }
                     }
+                    "ol", "ul" -> if (navDepth > 0) listDepth++
+                    "navmap" -> navPointDepth = 0
+                    "navpoint" -> navPointDepth++
                     "a" -> {
                         href = attributes.attribute("href")
                         collecting = navDepth == 0 || inTocNav
@@ -382,13 +425,14 @@ class EpubDocument private constructor(
                     }
                     "text" -> {
                         collecting = true
+                        pendingDepth = depthNow()
                         text.setLength(0)
                     }
                     "content" -> {
                         val src = attributes.attribute("src")
                         val label = pendingLabel
                         if (src != null && label != null) {
-                            entries += src to label
+                            entries += RawTocEntry(src, label, pendingDepth)
                             pendingLabel = null
                         }
                     }
@@ -403,11 +447,16 @@ class EpubDocument private constructor(
                 when ((localName ?: qName).orEmpty().lowercase()) {
                     "nav" -> {
                         if (navDepth > 0) navDepth--
-                        if (navDepth == 0) inTocNav = false
+                        if (navDepth == 0) {
+                            inTocNav = false
+                            listDepth = 0
+                        }
                     }
+                    "ol", "ul" -> if (navDepth > 0 && listDepth > 0) listDepth--
+                    "navpoint" -> if (navPointDepth > 0) navPointDepth--
                     "a" -> {
                         if (collecting) {
-                            href?.let { entries += it to text.toString().trim() }
+                            href?.let { entries += RawTocEntry(it, text.toString().trim(), depthNow()) }
                         }
                         collecting = false
                         href = null
@@ -420,6 +469,8 @@ class EpubDocument private constructor(
             }
         }
 
+        private data class RawTocEntry(val href: String, val title: String, val depth: Int)
+
         private const val DC_NAMESPACE = "http://purl.org/dc/elements/1.1/"
     }
 }
@@ -431,12 +482,14 @@ private data class ChapterRef(
     /** Exclusive boundary; null means the rest of the book belongs to this chapter. */
     val stop: Stop?,
     val title: String,
+    /** Nested toc entries inside this chapter, in reading order. */
+    val sections: List<ReaderSection> = emptyList(),
 )
 
 private data class Stop(val path: String, val anchor: String?)
 
 /** One table-of-contents entry; [anchor] is set when it points inside a content document. */
-private data class TocEntry(val path: String, val anchor: String?, val title: String)
+private data class TocEntry(val path: String, val anchor: String?, val title: String, val depth: Int = 0)
 
 private fun Attributes?.attribute(name: String): String? {
     if (this == null) return null

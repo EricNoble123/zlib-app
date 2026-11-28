@@ -88,6 +88,33 @@ class EpubDocumentTest {
         document.close()
     }
 
+    @Test
+    fun `nested toc entries stay inside their chapter`() = withNestedBook { file ->
+        // Books that repeat an end-of-chapter section list it one level down. Flattening the nav
+        // used to turn it into a chapter of its own after every chapter.
+        val document = assertNotNull(EpubDocument.open(file))
+        assertEquals(listOf("第一章", "第二章"), document.chapters.map { it.title })
+        assertEquals(listOf("小记"), document.chapters[0].sections.map { it.title })
+        assertEquals(listOf("尾注"), document.chapters[1].sections.map { it.title })
+        // The nested section's text belongs to the chapter above it, not to a chapter of its own.
+        assertEquals(listOf("第一章", "甲", "小记", "乙"), texts(document, 0))
+        assertEquals(listOf("第二章", "丙", "尾注", "丁"), texts(document, 1))
+        document.close()
+    }
+
+    @Test
+    fun `nested section anchors can still be jumped to`() = withNestedBook { file ->
+        val document = assertNotNull(EpubDocument.open(file))
+        val blocks = runBlocking { document.chapterText(0) }.blocks
+        assertTrue(blocks.any { it.anchor == "x1" }, blocks.toString())
+        document.close()
+    }
+
+    private fun texts(document: EpubDocument, chapter: Int): List<String> =
+        runBlocking { document.chapterText(chapter) }.blocks
+            .filter { it.kind != TextKind.SEPARATOR && it.text.isNotBlank() }
+            .map { it.text }
+
     private fun paragraphs(document: EpubDocument, chapter: Int): List<String> =
         runBlocking { document.chapterText(chapter) }.blocks
             .filter { it.kind == TextKind.PARAGRAPH }
@@ -139,6 +166,23 @@ class EpubDocumentTest {
                 zip.entry("OEBPS/content.opf", ANCHORED_OPF)
                 zip.entry("OEBPS/nav.xhtml", ANCHORED_NAV)
                 zip.entry("OEBPS/ch.xhtml", ANCHORED_CHAPTER)
+            }
+            block(file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Same container, but the nav nests a recurring section under every chapter. */
+    private fun withNestedBook(block: (File) -> Unit) {
+        val file = File.createTempFile("nested", ".epub")
+        try {
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.entry("mimetype", "application/epub+zip")
+                zip.entry("META-INF/container.xml", CONTAINER)
+                zip.entry("OEBPS/content.opf", ANCHORED_OPF)
+                zip.entry("OEBPS/nav.xhtml", NESTED_NAV)
+                zip.entry("OEBPS/ch.xhtml", NESTED_CHAPTER)
             }
             block(file)
         } finally {
@@ -248,6 +292,39 @@ class EpubDocumentTest {
               <h2 id="s1">一</h2><p>甲</p>
               <h2 id="s2">二</h2><p>乙</p>
               <h2 id="s3">三</h2><p>丙</p><p>尾注</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val NESTED_NAV = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <body>
+              <nav epub:type="toc">
+                <ol>
+                  <li>
+                    <a href="ch.xhtml#s1">第一章</a>
+                    <ol><li><a href="ch.xhtml#x1">小记</a></li></ol>
+                  </li>
+                  <li>
+                    <a href="ch.xhtml#s2">第二章</a>
+                    <ol><li><a href="ch.xhtml#x2">尾注</a></li></ol>
+                  </li>
+                </ol>
+              </nav>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val NESTED_CHAPTER = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head><title>合集</title></head>
+            <body>
+              <h2 id="s1">第一章</h2><p>甲</p>
+              <h3 id="x1">小记</h3><p>乙</p>
+              <h2 id="s2">第二章</h2><p>丙</p>
+              <h3 id="x2">尾注</h3><p>丁</p>
             </body>
             </html>
         """.trimIndent()

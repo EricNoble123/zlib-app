@@ -145,7 +145,11 @@ private fun TextReader(
     var chrome by rememberSaveable { mutableStateOf(true) }
 
     Box(Modifier.fillMaxSize()) {
-        key(state.chapter) {
+        // initialBlock is part of the key: opening a chapter in two steps (loading state first,
+        // text second) must not leave the view anchored where the chapter starts. Without it the
+        // state that happened to render first won the race, so tapping a nested toc entry landed on
+        // the chapter's first page as often as on the section it named.
+        key(state.chapter, state.initialBlock) {
             PagedChapter(
                 state = state,
                 preferences = preferences,
@@ -185,25 +189,45 @@ private fun TextReader(
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
             items(state.chapters, key = { it.index }) { chapter ->
                 val selected = chapter.index == state.chapter
-                Text(
-                    text = chapter.title.ifBlank {
-                        stringResource(TextR.string.text_reader_chapter_n, chapter.index + 1)
-                    },
-                    color = if (selected) palette.text else palette.muted,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                        .background(
-                            if (selected) palette.surface else Color.Transparent,
-                            RoundedCornerShape(10.dp),
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = chapter.title.ifBlank {
+                            stringResource(TextR.string.text_reader_chapter_n, chapter.index + 1)
+                        },
+                        color = if (selected) palette.text else palette.muted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .background(
+                                if (selected) palette.surface else Color.Transparent,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable {
+                                sheet = ""
+                                if (!selected) viewModel.goToChapter(chapter.index)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        style = TextStyle(fontSize = 15.sp),
+                    )
+                    // Nested entries belong to the chapter above them; indented so the toc reads
+                    // as the tree the book ships, instead of a flat run of look-alike rows.
+                    chapter.sections.forEach { section ->
+                        Text(
+                            text = section.title,
+                            color = palette.muted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 26.dp, end = 12.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    sheet = ""
+                                    viewModel.goToChapter(chapter.index, section.anchor)
+                                }
+                                .padding(vertical = 8.dp),
+                            style = TextStyle(fontSize = 13.sp),
                         )
-                        .clickable {
-                            sheet = ""
-                            if (!selected) viewModel.goToChapter(chapter.index)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    style = TextStyle(fontSize = 15.sp),
-                )
+                    }
+                }
             }
         }
     }

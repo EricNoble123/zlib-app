@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -294,7 +296,10 @@ private fun PagedChapter(
         val widthPx = constraints.maxWidth
         // Captured before entering RowScope, where BoxWithConstraintsScope is no longer in scope.
         val pageWidth = maxWidth
-        val contentWidthPx = (widthPx - with(density) { (margin * 2).toPx() }).roundToInt().coerceAtLeast(1)
+        // Rounded once, per side, exactly like the padding that will draw the page: measuring with
+        // round(2 * margin) instead of 2 * round(margin) can differ by a pixel and shift a line.
+        val marginPx = with(density) { margin.roundToPx() }
+        val contentWidthPx = (widthPx - marginPx * 2).coerceAtLeast(1)
         val pageHeight = maxHeight - footerHeight
         // Two dp of slack: rendering and measurement agree, but sub-pixel rounding must not push
         // the last line of a page over the edge.
@@ -397,7 +402,11 @@ private fun PagedChapter(
             ) {
                 Row(
                     Modifier
-                        .width(pageWidth * 3f)
+                        // requiredWidth, not width: `width` is clamped to what the parent offers,
+                        // so a three-screen strip inside a one-screen box would collapse to one
+                        // screen wide, squeezing the next two pages to zero width. That draws an
+                        // empty page no matter how correct the pagination is.
+                        .requiredWidth(pageWidth * 3f)
                         .height(pageHeight)
                         .offset { IntOffset(-widthPx + offsetX.value.roundToInt(), 0) },
                 ) {
@@ -405,9 +414,9 @@ private fun PagedChapter(
                     ChapterPage(pages.getOrNull(page), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
                     ChapterPage(pages.getOrNull(page + 1), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
                 }
-            }
-            if (cover) {
-                Box(Modifier.fillMaxSize().background(palette.background))
+                // Painted over the page area (not added to the column below), otherwise the sheet
+                // would cover only the footer strip and the page would still show through.
+                if (cover) Box(Modifier.fillMaxSize().background(palette.background))
             }
             if (preferences.showFooter) {
                 ReaderFooter(
@@ -444,7 +453,9 @@ private fun ChapterPage(
     separatorHeight: Dp,
     palette: ReaderPalette,
 ) {
-    Column(Modifier.width(width).height(height).clipToBounds().padding(horizontal = margin)) {
+    // requiredWidth/requiredHeight for the same reason as the strip above: a page inside a Row is
+    // measured with the space that is left, and a plain width() would shrink it to nothing.
+    Column(Modifier.requiredWidth(width).requiredHeight(height).clipToBounds().padding(horizontal = margin)) {
         page?.blocks?.forEachIndexed { index, block ->
             if (index > 0) Spacer(Modifier.height(gap))
             when (block.kind) {

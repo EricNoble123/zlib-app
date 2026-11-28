@@ -42,6 +42,33 @@ class TxtDocumentTest {
     }
 
     @Test
+    fun `every line break starts a paragraph without blank lines`() = withText(
+        "第一章 起点\n　　他推开门，雨声涌了进来。\n　　屋里没有人。\n",
+        Charsets.UTF_8,
+    ) { file ->
+        val document = assertNotNull(TxtDocument.open(file))
+        val texts = runBlocking { document.chapterText(0) }.blocks.map { it.text }
+        assertTrue(texts.any { it == "他推开门，雨声涌了进来。" }, "lines must stay separate: $texts")
+        assertTrue(texts.any { it == "屋里没有人。" }, "lines must stay separate: $texts")
+        document.close()
+    }
+
+    @Test
+    fun `joins english lines that are only hard wrapped`() = withText(
+        "Chapter 1\nIt was a bright cold day in April and\nthe clocks were striking thirteen.\n\nA new paragraph follows.\n",
+        Charsets.UTF_8,
+    ) { file ->
+        val document = assertNotNull(TxtDocument.open(file))
+        val texts = runBlocking { document.chapterText(0) }.blocks.map { it.text }
+        assertTrue(
+            texts.any { it == "It was a bright cold day in April and the clocks were striking thirteen." },
+            "a wrapped sentence must be rejoined: $texts",
+        )
+        assertTrue(texts.any { it == "A new paragraph follows." }, "paragraph start must not be merged: $texts")
+        document.close()
+    }
+
+    @Test
     fun `falls back to paragraph chunks when a book has no headings`() {
         val body = buildString {
             repeat(2200) { append("这是一段没有任何标题的正文，用来验证回退分节是否会把整本书当成一章。").append('\n').append('\n') }

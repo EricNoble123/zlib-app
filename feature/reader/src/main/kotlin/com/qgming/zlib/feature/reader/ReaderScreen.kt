@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -443,7 +444,7 @@ private fun ChapterPage(
     separatorHeight: Dp,
     palette: ReaderPalette,
 ) {
-    Column(Modifier.width(width).height(height).padding(horizontal = margin)) {
+    Column(Modifier.width(width).height(height).clipToBounds().padding(horizontal = margin)) {
         page?.blocks?.forEachIndexed { index, block ->
             if (index > 0) Spacer(Modifier.height(gap))
             when (block.kind) {
@@ -453,10 +454,15 @@ private fun ChapterPage(
                 ) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.surface))
                 }
-                else -> Text(
+                // Body text goes through the same foundation layout that measured the page, so a
+                // page break can never disagree with what is actually drawn.
+                else -> BasicText(
                     text = block.text,
                     modifier = Modifier.fillMaxWidth(),
                     style = block.style,
+                    softWrap = true,
+                    maxLines = Int.MAX_VALUE,
+                    overflow = TextOverflow.Clip,
                 )
             }
         }

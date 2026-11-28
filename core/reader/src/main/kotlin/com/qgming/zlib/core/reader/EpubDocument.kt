@@ -36,7 +36,9 @@ class EpubDocument private constructor(
             val blocks = HtmlBlocks.parse(XmlText.decode(bytes))
             val heading = item.title.trim()
             ChapterText(
-                blocks = if (heading.isEmpty() || blocks.firstOrNull()?.text?.trim() != heading) blocks else blocks.drop(1),
+                blocks = TextBlocks.splitOversized(
+                    if (heading.isEmpty() || blocks.firstOrNull()?.text?.trim() != heading) blocks else blocks.drop(1),
+                ),
                 truncated = bytes.size >= MAX_CHAPTER_BYTES,
             )
         }

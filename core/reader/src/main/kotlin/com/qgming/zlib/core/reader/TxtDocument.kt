@@ -40,7 +40,7 @@ class TxtDocument private constructor(
             handle.readFully(buffer)
             val blocks = paragraphs(String(buffer, 0, size, charset))
             ChapterText(
-                blocks = dropRepeatedHeading(blocks, range.title),
+                blocks = TextBlocks.splitOversized(dropRepeatedHeading(blocks, range.title)),
                 truncated = length > size,
             )
         }
@@ -200,6 +200,14 @@ class TxtDocument private constructor(
             return if (blocks.first().text.trim() == heading) blocks.drop(1) else blocks
         }
 
+        /**
+         * One line break is one paragraph.
+         *
+         * Chinese TXT novels mark paragraphs with a line break, not a blank line, and often carry
+         * no indentation at all; joining such lines would turn a whole chapter into a single wall
+         * of text. Only an ASCII line that stops mid-sentence is treated as a hard wrap and joined
+         * to the next line, which keeps Gutenberg-style English files readable.
+         */
         fun paragraphs(text: String): List<TextBlock> {
             val blocks = mutableListOf<TextBlock>()
             val paragraph = StringBuilder()
@@ -209,18 +217,26 @@ class TxtDocument private constructor(
                 if (value.isNotEmpty() && blocks.size < 20_000) blocks += TextBlock(TextKind.PARAGRAPH, value)
             }
             for (rawLine in text.lineSequence()) {
-                val line = rawLine.trimEnd('\r')
-                if (line.isBlank()) {
+                val line = rawLine.trimEnd('\r').trim()
+                if (line.isEmpty()) {
                     flush()
                     continue
                 }
-                val indented = line.firstOrNull()?.let { it == '\u3000' || it == ' ' || it == '\t' } == true
-                if (indented && paragraph.isNotEmpty()) flush()
-                if (paragraph.isNotEmpty()) paragraph.append(' ')
-                paragraph.append(line.trim())
+                if (paragraph.isNotEmpty()) {
+                    if (isHardWrap(paragraph, line)) paragraph.append(' ') else flush()
+                }
+                paragraph.append(line)
             }
             flush()
             return blocks
+        }
+
+        /** True when [next] continues the ASCII word that [previous] stopped in the middle of. */
+        internal fun isHardWrap(previous: CharSequence, next: String): Boolean {
+            val last = previous.lastOrNull() ?: return false
+            if (last.code >= 0x2E80 || !last.isLetterOrDigit()) return false
+            val first = next.firstOrNull() ?: return false
+            return first.isLowerCase() || first.isDigit()
         }
     }
 }

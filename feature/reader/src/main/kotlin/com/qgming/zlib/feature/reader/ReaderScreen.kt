@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -255,6 +256,9 @@ private fun PagedChapter(
     val gap = preferences.safeParagraphSpacingDp.dp
     val separatorHeight = 13.dp
     val footerHeight = if (preferences.showFooter) 26.dp else 0.dp
+    // Kept in sync with ReaderTopBar and ReaderChapterBar; both float over the page area.
+    val topBarHeight = 56.dp
+    val chapterBarHeight = 62.dp
 
     val baseStyle = remember(preferences.safeFontSizeSp, preferences.safeLineHeight, preferences.firstLineIndent, palette) {
         TextStyle(
@@ -292,7 +296,16 @@ private fun PagedChapter(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            // The chrome floats over the page, so the page has to keep clear of it: without the
+            // top inset the first line of every page sat under the title bar, and the chapter
+            // heading - the one block that proves the chapter was split - was hidden completely.
+            .padding(top = topBarHeight)
+            .navigationBarsPadding(),
+    ) {
         val widthPx = constraints.maxWidth
         // Captured before entering RowScope, where BoxWithConstraintsScope is no longer in scope.
         val pageWidth = maxWidth
@@ -300,7 +313,9 @@ private fun PagedChapter(
         // round(2 * margin) instead of 2 * round(margin) can differ by a pixel and shift a line.
         val marginPx = with(density) { margin.roundToPx() }
         val contentWidthPx = (widthPx - marginPx * 2).coerceAtLeast(1)
-        val pageHeight = maxHeight - footerHeight
+        // Reserved for the chapter bar drawn at the bottom: otherwise it covered the footer, and
+        // the last line of a page could sit underneath it.
+        val pageHeight = maxHeight - footerHeight - chapterBarHeight
         // Two dp of slack: rendering and measurement agree, but sub-pixel rounding must not push
         // the last line of a page over the edge.
         val contentHeightPx = with(density) { (pageHeight - 2.dp).toPx() }.roundToInt().coerceAtLeast(1)
@@ -402,13 +417,17 @@ private fun PagedChapter(
             ) {
                 Row(
                     Modifier
-                        // requiredWidth, not width: `width` is clamped to what the parent offers,
-                        // so a three-screen strip inside a one-screen box would collapse to one
-                        // screen wide, squeezing the next two pages to zero width. That draws an
-                        // empty page no matter how correct the pagination is.
+                        // The strip is three screens wide; centring it puts the current page
+                        // exactly over the viewport with one neighbour a screen away on each side,
+                        // so the shift below is a pure drag offset and starts at zero.
+                        .align(Alignment.Center)
                         .requiredWidth(pageWidth * 3f)
                         .height(pageHeight)
-                        .offset { IntOffset(-widthPx + offsetX.value.roundToInt(), 0) },
+                        // A draw-time shift, not Modifier.offset: offset re-runs layout every
+                        // frame while dragging, and the strip only ever needs to move on screen.
+                        .graphicsLayer {
+                            translationX = offsetX.value
+                        },
                 ) {
                     ChapterPage(pages.getOrNull(page - 1), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
                     ChapterPage(pages.getOrNull(page), pageWidth, pageHeight, margin, gap, separatorHeight, palette)
@@ -455,7 +474,10 @@ private fun ChapterPage(
 ) {
     // requiredWidth/requiredHeight for the same reason as the strip above: a page inside a Row is
     // measured with the space that is left, and a plain width() would shrink it to nothing.
-    Column(Modifier.requiredWidth(width).requiredHeight(height).clipToBounds().padding(horizontal = margin)) {
+    Column(
+        Modifier.requiredWidth(width).requiredHeight(height)
+            .clipToBounds().padding(horizontal = margin),
+    ) {
         page?.blocks?.forEachIndexed { index, block ->
             if (index > 0) Spacer(Modifier.height(gap))
             when (block.kind) {

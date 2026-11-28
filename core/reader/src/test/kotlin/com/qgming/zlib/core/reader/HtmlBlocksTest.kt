@@ -37,6 +37,14 @@ class HtmlBlocksTest {
     }
 
     @Test
+    fun `keeps a space the author typed between cjk characters`() {
+        // Formatted source uses newlines for layout, but a space inside a line is content: dropping
+        // it turned "第一章 两个爸爸" into "第一章两个爸爸" and disagreed with the same title in the toc.
+        assertEquals("第一章 两个爸爸", HtmlBlocks.parse("<h2>第一章 两个爸爸</h2>")[0].text)
+        assertEquals("时间 是有价值的", HtmlBlocks.parse("<p>时间  是有价值的</p>")[0].text)
+    }
+
+    @Test
     fun `handles list items and quotes`() {
         val blocks = HtmlBlocks.parse("<html><body><ul><li>甲</li><li>乙</li></ul><blockquote>引用</blockquote></body></html>")
         assertTrue(blocks.any { it.kind == TextKind.BULLET && it.text == "甲" })

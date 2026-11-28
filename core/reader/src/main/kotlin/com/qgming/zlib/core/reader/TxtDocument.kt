@@ -40,7 +40,7 @@ class TxtDocument private constructor(
             handle.readFully(buffer)
             val blocks = paragraphs(String(buffer, 0, size, charset))
             ChapterText(
-                blocks = TextBlocks.splitOversized(dropRepeatedHeading(blocks, range.title)),
+                blocks = TextBlocks.splitOversized(blocks),
                 truncated = length > size,
             )
         }
@@ -193,13 +193,6 @@ class TxtDocument private constructor(
          * Paragraph boundaries follow both blank lines and first-line indentation, so indented
          * Chinese novels and blank-line-separated text both keep their structure.
          */
-        /** A heading line is already shown in the reader chrome, so it is not repeated in the body. */
-        fun dropRepeatedHeading(blocks: List<TextBlock>, title: String): List<TextBlock> {
-            val heading = title.trim()
-            if (heading.isEmpty() || blocks.isEmpty()) return blocks
-            return if (blocks.first().text.trim() == heading) blocks.drop(1) else blocks
-        }
-
         /**
          * One line break is one paragraph.
          *

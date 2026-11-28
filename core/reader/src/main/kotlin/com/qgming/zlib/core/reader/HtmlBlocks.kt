@@ -221,21 +221,30 @@ internal object HtmlBlocks {
         return blocks
     }
 
-    /** Collapses whitespace without gluing CJK text together across source newlines. */
+    /**
+     * Collapses whitespace while telling a line break in the source apart from a real space.
+     *
+     * XHTML is usually hand-formatted, so a newline between two CJK characters is layout noise and
+     * must not become a space. A space the author actually typed is content: dropping it turned
+     * "第一章 两个爸爸" into "第一章两个爸爸", which then disagreed with the same title in the toc.
+     */
     private fun collapse(raw: String): String {
         if (raw.isEmpty()) return ""
         val builder = StringBuilder(raw.length)
         var pendingSpace = false
+        var pendingBreak = false
         for (ch in raw) {
             if (ch.isWhitespace()) {
                 pendingSpace = true
+                if (ch == '\n' || ch == '\r') pendingBreak = true
                 continue
             }
             if (pendingSpace && builder.isNotEmpty()) {
                 val previous = builder[builder.length - 1]
-                if (needsSpace(previous, ch)) builder.append(' ')
+                if (!pendingBreak || needsSpace(previous, ch)) builder.append(' ')
             }
             pendingSpace = false
+            pendingBreak = false
             builder.append(ch)
         }
         return builder.toString().trim()

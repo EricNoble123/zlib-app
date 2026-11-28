@@ -77,13 +77,7 @@ class EpubDocument private constructor(
                 }
             }
 
-            val heading = ref.title.trim()
-            ChapterText(
-                blocks = TextBlocks.splitOversized(
-                    if (heading.isEmpty() || blocks.firstOrNull()?.text?.trim() != heading) blocks else blocks.drop(1),
-                ),
-                truncated = truncated,
-            )
+            ChapterText(blocks = TextBlocks.splitOversized(blocks), truncated = truncated)
         }
     }
 

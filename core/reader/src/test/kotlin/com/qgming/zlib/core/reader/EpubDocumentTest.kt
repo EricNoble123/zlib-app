@@ -94,6 +94,17 @@ class EpubDocumentTest {
             .map { it.text }
 
     @Test
+    fun `keeps the chapter heading in the body`() = withBook { file ->
+        // The heading used to be dropped because the chrome shows it too, which left every chapter
+        // starting mid-sentence and looking like the book was never split at all.
+        val document = assertNotNull(EpubDocument.open(file))
+        val blocks = runBlocking { document.chapterText(0) }.blocks
+        assertEquals(TextKind.HEADING, blocks.first().kind)
+        assertEquals("第一章 起点", blocks.first().text)
+        document.close()
+    }
+
+    @Test
     fun `resolves relative references inside nested folders`() {
         assertEquals("OEBPS/Text/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "Text/ch1.xhtml"))
         assertEquals("OEBPS/ch1.xhtml", resolveEpubPath("OEBPS/content.opf", "../OEBPS/ch1.xhtml"))

@@ -21,11 +21,11 @@ enum class ReaderFormat(val extension: String, val label: String) {
 /**
  * A chapter of the book's own table of contents.
  *
- * [sections] are the entries nested under it, plus every repeat of a recurring title — a summary,
- * an affirmation, the manuscript the protagonist is reading, "So Be It". Books list those either
- * one level down in the nav or flat between the chapters; either way they belong to the chapter
- * they sit in. Treating them as chapters split a 25-chapter book into 39 rows of look-alike
- * "chapters" and hid the structure the reader is actually navigating.
+ * [sections] are the entries nested one level down under it — the page's own jump targets. A book
+ * may also print a recurring second series (a summary, an affirmation, the manuscript the
+ * protagonist is reading, "So Be It") flat between the chapters: that text stays where the author
+ * put it, inside the surrounding chapter's range, but it is not a chapter and gets no row here.
+ * Either way a 25-chapter book stays 25 chapters instead of turning into 39 look-alike entries.
  */
 data class ReaderChapter(
     val index: Int,

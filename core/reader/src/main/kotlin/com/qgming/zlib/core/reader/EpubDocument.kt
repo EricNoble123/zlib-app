@@ -208,7 +208,8 @@ class EpubDocument private constructor(
          *
          * A tree is not the only way a book pages its second series, though: some list those
          * documents flat, shoulder to shoulder with the numbered chapters. Those are recognised by
-         * a title that keeps repeating and are folded into the chapter above them the same way.
+         * a title that keeps repeating and are left in the text where the author put them, without
+         * a row of their own in the contents.
          */
         private fun chapterRefs(spine: List<String>, toc: List<TocEntry>): List<ChapterRef> {
             val spineIndex = HashMap<String, Int>(spine.size * 2)
@@ -264,13 +265,14 @@ class EpubDocument private constructor(
             for (entry in usable) {
                 if (cursor < atBase.size && entry === atBase[cursor]) {
                     cursor++
-                    if (chapterEntries.isNotEmpty() && normalizeTitle(entry.title) in repeated) {
-                        addSection(chapterSections[chapterSections.size - 1], entry)
-                    } else {
+                    if (chapterEntries.isEmpty() || normalizeTitle(entry.title) !in repeated) {
                         chapterEntries.add(entry)
                         chapterSections.add(mutableListOf())
                         chapterDepth = entry.depth
                     }
+                    // A repeat of the second series opens nothing. Its text stays where the book
+                    // put it — inside the range of the chapter above — but it does not become a
+                    // row in the contents, so a 25-chapter book lists 25 chapters, not 39.
                 } else if (chapterEntries.isNotEmpty() && entry.depth > chapterDepth) {
                     addSection(chapterSections[chapterSections.size - 1], entry)
                 }

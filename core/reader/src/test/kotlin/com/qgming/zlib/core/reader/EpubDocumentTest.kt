@@ -111,30 +111,18 @@ class EpubDocumentTest {
     }
 
     @Test
-    fun `a flat second series folds into the chapter before it`() = withFlatSeriesBook { file ->
+    fun `a flat second series stays out of the contents`() = withFlatSeriesBook { file ->
         // Verity lists the manuscript its protagonist reads as separate "So Be It" documents, flat
         // between the numbered chapters. Read as chapters, 25 chapters became 39 rows and every
-        // tenth "chapter" was a fragment of somebody else's book.
+        // tenth "chapter" was a fragment of somebody else's book. It is still the book's text, but
+        // it is not a chapter and not a row in the contents either.
         val document = assertNotNull(EpubDocument.open(file))
         assertEquals(listOf("第一章", "第二章", "第三章"), document.chapters.map { it.title })
-        assertEquals(listOf("手稿"), document.chapters[0].sections.map { it.title })
-        assertEquals(listOf("手稿"), document.chapters[1].sections.map { it.title })
-        assertTrue(document.chapters[2].sections.isEmpty())
+        assertTrue(document.chapters.all { it.sections.isEmpty() }, document.chapters.toString())
         // The fragment still reads where the author put it, at the end of its chapter.
         assertEquals(listOf("第一章", "甲", "手稿", "乙"), texts(document, 0))
         assertEquals(listOf("第二章", "丙", "手稿", "丁"), texts(document, 1))
         assertEquals(listOf("第三章", "戊"), texts(document, 2))
-        document.close()
-    }
-
-    @Test
-    fun `a flat section can still be jumped to`() = withFlatSeriesBook { file ->
-        // The section owns a whole document, so it has no id of its own to aim at; the chapter has
-        // to carry a marker or tapping it in the contents lands on the first page of the chapter.
-        val document = assertNotNull(EpubDocument.open(file))
-        val section = assertNotNull(document.chapters[0].sections.firstOrNull())
-        val blocks = runBlocking { document.chapterText(0) }.blocks
-        assertTrue(blocks.any { it.anchor == section.anchor }, blocks.toString())
         document.close()
     }
 

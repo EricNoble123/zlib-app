@@ -65,11 +65,19 @@ class EpubDocument private constructor(
                     continue
                 }
                 val parsed = blocksOf(path) ?: continue
-                blocks += slice(
+                var part = slice(
                     blocks = parsed,
                     from = if (fileIndex == startIndex) ref.startAnchor else null,
                     to = boundary?.anchor,
                 )
+                // A section that owns a whole document has no id to jump to, so the first block of
+                // that document is stamped with its marker; the contents entry then still lands on
+                // the right page instead of falling back to the start of the chapter.
+                val mark = SECTION_MARK + path
+                if (part.isNotEmpty() && ref.sections.any { it.anchor == mark }) {
+                    part = part.toMutableList().also { it[0] = it[0].copy(anchor = mark) }
+                }
+                blocks += part
                 bytes += entry.size.coerceAtLeast(0L)
                 if (bytes >= MAX_CHAPTER_BYTES) {
                     truncated = true
@@ -139,6 +147,10 @@ class EpubDocument private constructor(
         private const val MAX_CACHE_BYTES = 2 * 1024 * 1024
         private const val CONTAINER_PATH = "META-INF/container.xml"
 
+        /** Marks the block a whole-document section starts on; no xml id can contain a control char. */
+        private const val SECTION_MARK = "\u0001sec:"
+        private val WHITESPACE = Regex("\\s+")
+
         /** Returns null when the file is not a readable EPUB rather than throwing at the UI. */
         fun open(file: File): EpubDocument? {
             if (!file.isFile || file.length() == 0L) return null
@@ -193,6 +205,10 @@ class EpubDocument private constructor(
          * real run of entries defines chapters; everything deeper is kept as a [ReaderSection] of
          * the chapter above it. Flattening the tree instead turned one recurring subsection into a
          * "chapter" of its own after every single chapter.
+         *
+         * A tree is not the only way a book pages its second series, though: some list those
+         * documents flat, shoulder to shoulder with the numbered chapters. Those are recognised by
+         * a title that keeps repeating and are folded into the chapter above them the same way.
          */
         private fun chapterRefs(spine: List<String>, toc: List<TocEntry>): List<ChapterRef> {
             val spineIndex = HashMap<String, Int>(spine.size * 2)
@@ -229,20 +245,45 @@ class EpubDocument private constructor(
             val counts = usable.groupingBy { it.depth }.eachCount()
             val base = usable.map { it.depth }.distinct().sorted()
                 .firstOrNull { (counts[it] ?: 0) >= 2 }
-            val chapterEntries = base?.let { depth -> usable.filter { it.depth == depth } }
+            val atBase = base?.let { depth -> usable.filter { it.depth == depth } }
                 ?.takeIf { it.size >= 2 }
                 ?: usable
 
+            // Not every book nests its second series. Verity prints the manuscript its protagonist
+            // reads as ten separately titled "So Be It" documents, listed flat between the numbered
+            // chapters: 25 chapters become 39 rows, ten of which are not chapters at all. A title
+            // that repeats, while naming no more than half of the rows, is that second series.
+            val repeated = repeatedTitles(atBase)
+
             // Walk the toc in reading order: every entry at chapter level opens a chapter, every
-            // deeper entry belongs to the chapter it follows.
-            val sections = List(chapterEntries.size) { mutableListOf<ReaderSection>() }
+            // deeper entry — and every repeat of a recurring title — belongs to the chapter above.
+            val chapterEntries = ArrayList<TocEntry>(atBase.size)
+            val chapterSections = ArrayList<MutableList<ReaderSection>>(atBase.size)
+            var chapterDepth = -1
             var cursor = 0
             for (entry in usable) {
-                if (cursor < chapterEntries.size && entry === chapterEntries[cursor]) {
+                if (cursor < atBase.size && entry === atBase[cursor]) {
                     cursor++
-                } else if (cursor > 0) {
-                    val owner = chapterEntries[cursor - 1]
-                    if (entry.depth > owner.depth) sections[cursor - 1] += ReaderSection(entry.title, entry.anchor)
+                    if (chapterEntries.isNotEmpty() && normalizeTitle(entry.title) in repeated) {
+                        addSection(chapterSections[chapterSections.size - 1], entry)
+                    } else {
+                        chapterEntries.add(entry)
+                        chapterSections.add(mutableListOf())
+                        chapterDepth = entry.depth
+                    }
+                } else if (chapterEntries.isNotEmpty() && entry.depth > chapterDepth) {
+                    addSection(chapterSections[chapterSections.size - 1], entry)
+                }
+            }
+
+            if (chapterEntries.isEmpty()) {
+                return spine.mapIndexed { index, path ->
+                    ChapterRef(
+                        startPath = path,
+                        startAnchor = null,
+                        stop = spine.getOrNull(index + 1)?.let { Stop(it, null) },
+                        title = "",
+                    )
                 }
             }
 
@@ -252,9 +293,28 @@ class EpubDocument private constructor(
                     startAnchor = entry.anchor,
                     stop = chapterEntries.getOrNull(index + 1)?.let { Stop(it.path, it.anchor) },
                     title = entry.title,
-                    sections = sections[index],
+                    sections = chapterSections[index],
                 )
             }
+        }
+
+        /** Titles that name a recurring section rather than a chapter: repeated, but a minority. */
+        private fun repeatedTitles(entries: List<TocEntry>): Set<String> {
+            if (entries.size < 3) return emptySet()
+            val limit = entries.size / 2
+            return entries.groupingBy { normalizeTitle(it.title) }.eachCount()
+                .filter { (title, count) -> title.isNotEmpty() && count >= 2 && count <= limit }
+                .keys
+        }
+
+        private fun normalizeTitle(title: String): String =
+            title.trim().lowercase().replace(WHITESPACE, " ")
+
+        private fun addSection(target: MutableList<ReaderSection>, entry: TocEntry) {
+            val anchor = entry.anchor ?: SECTION_MARK + entry.path
+            val last = target.lastOrNull()
+            if (last != null && last.title == entry.title && last.anchor == anchor) return
+            target += ReaderSection(entry.title, anchor)
         }
 
         private class PackageReader(private val archive: ZipFile) {

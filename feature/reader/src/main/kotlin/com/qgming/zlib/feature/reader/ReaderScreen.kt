@@ -482,8 +482,10 @@ private fun resolvePage(pages: List<ReaderPage>, anchor: Int): Int {
     if (pages.isEmpty()) return 0
     if (anchor >= ReaderViewModel.AT_END) return pages.lastIndex
     if (anchor <= 0) return 0
-    val found = pages.indexOfFirst { it.anchor >= anchor }
-    return if (found < 0) pages.lastIndex else found
+    // The page that *contains* the target, not the first one that starts after it: a contents
+    // entry pointing at a heading partway down a page would otherwise skip past that heading.
+    val found = pages.indexOfLast { it.anchor <= anchor }
+    return if (found < 0) 0 else found
 }
 
 @Composable

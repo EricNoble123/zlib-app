@@ -21,10 +21,11 @@ enum class ReaderFormat(val extension: String, val label: String) {
 /**
  * A chapter of the book's own table of contents.
  *
- * [sections] are the entries nested under it. Many books put a recurring section — a summary, an
- * affirmation, "So Be It" — at the end of every chapter and list it one level down in the nav. Those
- * belong to the chapter they sit in: treating them as chapters splits the book into dozens of
- * two-page "chapters" and hides the real structure, which is what the 1 / 39 toc looked like.
+ * [sections] are the entries nested under it, plus every repeat of a recurring title — a summary,
+ * an affirmation, the manuscript the protagonist is reading, "So Be It". Books list those either
+ * one level down in the nav or flat between the chapters; either way they belong to the chapter
+ * they sit in. Treating them as chapters split a 25-chapter book into 39 rows of look-alike
+ * "chapters" and hid the structure the reader is actually navigating.
  */
 data class ReaderChapter(
     val index: Int,
